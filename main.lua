@@ -2,13 +2,16 @@ local luhtp = require("luhtp.init")
 local json = require("cjson")
 local captcha_lib = require("lib.captcha")
 
-local captcha = captcha_lib:new()
+local captcha = captcha_lib:new({
+    text_length = 6
+})
+
 local server = luhtp.server:new()
 
 server:use(luhtp.cors({
     origins = {"*"},
     methods = {"GET", "POST", "OPTIONS"},
-    headers = {"Content-Type", "Authorization", "X-Captcha-Token"}
+    headers = {"Content-Type", "Authorization", "X-Captcha-Token", "X-Captcha-Signature"}
 }))
 
 server:use(function(req, res, next)
@@ -21,13 +24,7 @@ local function get_client_ip(req)
     if forwarded then
         return forwarded:match("^([^,]+)")
     end
-    
-    local real_ip = req.headers["x-real-ip"]
-    if real_ip then
-        return real_ip
-    end
-    
-    return req.client_data.host or "unknown"
+    return req.headers["x-real-ip"] or req.client_data.host or "unknown"
 end
 
 server:get("/", function(req, res)
@@ -36,7 +33,7 @@ end)
 
 server:get("/api/captcha/challenge", function(req, res)
     local ip = get_client_ip(req)
-    
+
     if not captcha:check_rate_limit(ip) then
         res:status(429):json({
             success = false,
@@ -44,8 +41,8 @@ server:get("/api/captcha/challenge", function(req, res)
         })
         return
     end
-    
-    local token, challenge = captcha:create_challenge()
+
+    local token, svg, expires_at, signature = captcha:create_challenge()
     if not token then
         res:status(500):json({
             success = false,
@@ -53,17 +50,19 @@ server:get("/api/captcha/challenge", function(req, res)
         })
         return
     end
-    
+
     res:json({
         success = true,
         token = token,
-        challenge = challenge
+        image = svg,
+        expires_in = expires_at - os.time(),
+        signature = signature
     })
 end)
 
 server:post("/api/captcha/verify", function(req, res)
     local ip = get_client_ip(req)
-    
+
     if not captcha:check_rate_limit(ip) then
         res:status(429):json({
             success = false,
@@ -71,7 +70,7 @@ server:post("/api/captcha/verify", function(req, res)
         })
         return
     end
-    
+
     local body = req:json()
     if not body or not body.token or not body.answer then
         res:status(400):json({
@@ -80,9 +79,9 @@ server:post("/api/captcha/verify", function(req, res)
         })
         return
     end
-    
-    local success, err = captcha:verify_challenge(body.token, body.answer)
-    
+
+    local success, err = captcha:verify_challenge(body.token, body.answer, body.signature)
+
     if not success then
         res:status(400):json({
             success = false,
@@ -90,10 +89,11 @@ server:post("/api/captcha/verify", function(req, res)
         })
         return
     end
-    
+
     res:json({
         success = true,
-        message = "captcha verified"
+        message = "captcha verified",
+        access_signature = captcha.sessions[body.token].access_signature
     })
 end)
 
@@ -106,20 +106,21 @@ server:post("/api/captcha/validate", function(req, res)
         })
         return
     end
-    
-    local valid, err = captcha:validate_token(body.token)
-    
+
+    local valid, signature = captcha:validate_token(body.token, body.signature)
+
     if not valid then
         res:status(400):json({
             success = false,
-            error = err
+            error = signature or "invalid token"
         })
         return
     end
-    
+
     res:json({
         success = true,
-        message = "token is valid"
+        message = "token is valid",
+        signature = signature
     })
 end)
 
@@ -132,9 +133,9 @@ server:post("/api/captcha/invalidate", function(req, res)
         })
         return
     end
-    
+
     captcha:invalidate_token(body.token)
-    
+
     res:json({
         success = true,
         message = "token invalidated"
