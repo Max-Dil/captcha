@@ -1,10 +1,11 @@
 # CAPTCHA System API
 
-Система капчи с REST API для интеграции в ваши проекты. Ответ капчи никогда не передаётся клиенту — он рендерится в SVG-изображение на сервере и хранится только в виде HMAC-хеша.
+Система капчи с REST API для интеграции в ваши проекты. Ответ капчи никогда не передаётся клиенту — он рендерится в SVG-изображение на сервере и хранится только в виде HMAC-хеша. Дополнительно сервер проводит поведенческий анализ: боты, даже решившие капчу верно, отклоняются по аномальному поведению.
 
 ## Особенности
 
 - SVG-капча, генерируемая на сервере (искажения, шум, повороты символов)
+- Поведенческий анализ: траектория мыши, динамика ввода, время решения, паттерны по IP
 - Ответ хранится только как HMAC-SHA256 хеш — утечка JSON не раскрывает ответ
 - HMAC-подписи токенов — защита от подделки запросов
 - Криптографически безопасная генерация через /dev/urandom
@@ -13,6 +14,7 @@
 - Ограничение попыток ввода
 - Автоматическая очистка истекших сессий
 - CORS поддержка для интеграции с фронтендом
+- Встраиваемый клиентский модуль (UMD) без навязанного UI — сайты сами строят интерфейс
 
 ## Запуск сервера
 
@@ -32,7 +34,7 @@
    |-- GET /challenge --------------->|                          |
    |<-- token + SVG + signature ------|                          |
    |                                  |                          |
-   |-- POST /verify {answer} -------->|                          |
+   |-- POST /verify {answer+events} ->|                          |
    |<-- access_signature -------------|                          |
    |                                  |                          |
    |-- запрос к вашему API --------------------------->|         |
@@ -77,7 +79,23 @@ Content-Type: application/json
 {
   "token": "9c2d177915a99399e501b4472f148856dd7...",
   "answer": "ab3kp9",
-  "signature": "31f277b48a80af65369780cddd9729de..."
+  "signature": "31f277b48a80af65369780cddd9729de...",
+  "events": {
+    "mouse": [
+      {"x": 10, "y": 10, "t": 0},
+      {"x": 18, "y": 14, "t": 16},
+      {"x": 32, "y": 22, "t": 33}
+    ],
+    "keys": [
+      {"t": 3000},
+      {"t": 3420},
+      {"t": 3980}
+    ],
+    "meta": {
+      "solve_time": 8500,
+      "screen": { "w": 1920, "h": 1080 }
+    }
+  }
 }
 ```
 
@@ -86,11 +104,12 @@ Content-Type: application/json
 {
   "success": true,
   "message": "captcha verified",
+  "score": 83,
   "access_signature": "31f277b48a80af65369780cddd9729de..."
 }
 ```
 
-`access_signature` передаётся в ваш бекенд для проверки токена.
+`access_signature` передаётся в ваш бекенд для проверки токена. `score` — итоговая оценка поведения (0–100).
 
 Ошибки:
 ```json
@@ -100,7 +119,61 @@ Content-Type: application/json
 }
 ```
 
+Поведенческий анализ отклоняет автоматическое поведение даже при верном ответе:
+```json
+{
+  "success": false,
+  "error": "suspicious behavior",
+  "score": 0
+}
+```
+
 Неверная подпись или превышение попыток уничтожает сессию — потребуется новая капча. Регистр ответа не важен.
+
+Лимиты на events: максимум 1000 точек мыши и 100 событий клавиатуры — превышение отклоняется с ошибкой `events overflow`.
+
+## Поведенческий анализ
+
+Клиент пассивно собирает телеметрию и отправляет её вместе с verify. Сервер вычисляет оценку (старт — 50, порог прохождения — 60).
+
+| Метрика | Детект бота | Штраф |
+|---|---|---|
+| Время решения < 1.2 сек | автоклик | −40 |
+| Скорость мыши слишком ровная (CV < 0.25) | скриптовое движение | −25 |
+| Прямая траектория (мало поворотов) | линейный курсор | −25 |
+| Интервалы клавиш механические (CV < 0.1) | автопечать | −25 |
+| Интервал клавиш < 15 мс | машинная печать | −30 |
+| Скачки курсора > 400px | телепорты | −15 |
+| Точные интервалы запросов по IP | скриптовый пул | −30 |
+| > 15 решений в минуту с IP | ферма | −20 |
+| Телеметрия отсутствует | API-клиент | −15…−20 |
+
+Живое поведение даёт бонусы: вариативная скорость (+10), извилистая траектория (+10), естественная печать (+8), разумное время решения (+5).
+
+### Сбор телеметрии на клиенте
+
+Базовый клиент уже собирает всё автоматически. Минимальный код для своей формы:
+
+```javascript
+const telemetry = { mouse: [], keys: [], meta: {} };
+
+document.addEventListener('mousemove', e => {
+    if (telemetry.mouse.length < 1000)
+        telemetry.mouse.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+});
+
+inputElement.addEventListener('keydown', () => {
+    if (telemetry.keys.length < 100)
+        telemetry.keys.push({ t: performance.now() });
+});
+
+// при показе капчи:
+challengeShownAt = performance.now();
+
+// при отправке verify:
+telemetry.meta.solve_time = performance.now() - challengeShownAt;
+telemetry.meta.screen = { w: screen.width, h: screen.height };
+```
 
 ### 3. Валидация токена
 
@@ -163,31 +236,136 @@ GET /api/health
 }
 ```
 
+## Встраиваемый клиентский модуль
+
+`/captcha-client.js` — автономный UMD-модуль для встраивания на сторонние сайты. Модуль не рисует интерфейс — сайты делают UI сами, капча даёт только инструменты: challenge, телеметрию, verify и хуки событий.
+
+Подключение (модуль также доступен как CommonJS/AMD):
+
+```html
+<script src="https://captcha.example.com/captcha-client.js"></script>
+```
+
+### Конструктор
+
+```javascript
+const captcha = new CaptchaClient({
+    apiBase: 'https://captcha.example.com',  // базовый URL API (по умолчанию — текущий домен)
+    maxMouse: 1000,      // лимит точек мыши
+    maxKeys: 100,        // лимит событий клавиатуры
+    autoTelemetry: true, // автоматический сбор мыши/клавиатуры
+    timeout: 15000       // таймаут запросов (мс)
+});
+```
+
+### Методы
+
+| Метод | Описание |
+|---|---|
+| `start()` | Запросить challenge. Возвращает `Promise<{image, expiresIn, token}>` |
+| `verify(answer)` | Проверить ответ с телеметрией. Возвращает `Promise<{token, accessSignature, score}>`. При ошибке rejection содержит `error`, `score` и `permanent` (нужен ли reset) |
+| `reset()` | Сбросить сессию и запросить новую капчу (аналог `start()`) |
+| `render(container)` | Вставить SVG-изображение в элемент (опционально — можно рендерить самому через `client.image`) |
+| `attachInput(el)` | Подключить сбор динамики ввода к своему полю |
+| `destroy()` | Снять все обработчики, освободить ресурсы |
+
+### События
+
+```javascript
+captcha.on('challenge', data => {});   // {image, expiresIn, token} — капча получена
+captcha.on('success', result => {});   // {token, accessSignature, score} — пройдена
+captcha.on('failure', failure => {});  // {error, score, permanent} — отклонена
+captcha.on('loading', () => {});       // запрос challenge в полёте
+captcha.on('error', err => {});        // сетевая ошибка/таймаут
+```
+
+`failure.permanent === true` означает, что сессия уничтожена (suspicious behavior, rate limit и т.п.) и нужен `reset()`. При `incorrect answer` сессия жива — можно повторить ввод.
+
+### Полный пример
+
+```javascript
+const captcha = new CaptchaClient({ apiBase: 'https://captcha.example.com' });
+let solved = null;
+
+captcha.on('challenge', data => {
+    document.getElementById('captcha-box').innerHTML = data.image;
+});
+
+captcha.on('success', result => {
+    solved = result;
+    // result.token + result.accessSignature уходят на ваш бекенд
+});
+
+captcha.on('failure', f => {
+    if (f.permanent) captcha.reset();
+});
+
+document.getElementById('register-btn').addEventListener('click', async () => {
+    if (!captcha.token) {
+        await captcha.start();
+        return;
+    }
+    try {
+        solved = await captcha.verify(inputElement.value.trim());
+    } catch (e) {
+        // e.permanent, e.score — показать пользователю
+    }
+});
+
+captcha.attachInput(inputElement);
+```
+
+Живое демо: `http://localhost:8090/embed-demo`
+
 ## Пример интеграции
 
 ### Фронтенд (JavaScript)
 
+Сбор телеметрии + прохождение капчи:
+
 ```javascript
+const telemetry = { mouse: [], keys: [], meta: {} };
+
+document.addEventListener('mousemove', e => {
+    if (telemetry.mouse.length < 1000)
+        telemetry.mouse.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+});
+inputElement.addEventListener('keydown', () => {
+    if (telemetry.keys.length < 100)
+        telemetry.keys.push({ t: performance.now() });
+});
+
+let challengeShownAt;
+
 async function completeCaptcha(containerId) {
     const res = await fetch('/api/captcha/challenge');
     const { token, image, signature } = await res.json();
 
     // показываем SVG-картинку пользователю
     document.getElementById(containerId).innerHTML = image;
+    challengeShownAt = performance.now();
 
     const answer = prompt('Введите символы с картинки');
     if (!answer) return null;
 
+    telemetry.meta = {
+        solve_time: performance.now() - challengeShownAt,
+        screen: { w: screen.width, h: screen.height }
+    };
+
     const verify = await fetch('/api/captcha/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, answer, signature })
+        body: JSON.stringify({ token, answer, signature, events: telemetry })
     });
 
     const result = await verify.json();
 
     if (result.success) {
         return { token, access_signature: result.access_signature };
+    }
+    if (result.error === 'suspicious behavior') {
+        console.warn('Поведение отклонено, score:', result.score);
     }
     return null;
 }
@@ -345,6 +523,11 @@ func checkCaptcha(token, signature string) bool {
 local captcha = captcha_lib:new({
     text_length = 6
 })
+
+local behavior = behavior_lib:new({
+    pass_score = 60,
+    min_solve_time = 1.2
+})
 ```
 
 В `lib/captcha.lua` параметры по умолчанию:
@@ -358,6 +541,16 @@ config = {
     rate_window = 60,       -- окно rate limit (секунды)
     rate_limit = 10,        -- максимальное количество запросов с одного IP в окне
     text_length = 6         -- количество символов на изображении
+}
+```
+
+В `lib/behavior.lua`:
+
+```lua
+config = {
+    pass_score = 60,        -- минимальная оценка поведения для прохождения
+    min_solve_time = 1.2,   -- минимальное разумное время решения (секунды)
+    max_score_decay = 0.5   -- коэффициент затухания
 }
 ```
 
@@ -375,14 +568,19 @@ HMAC-ключ генерируется из /dev/urandom при каждом с�
 | `already verified` | капча уже была пройдена |
 | `too many attempts` | превышен лимит попыток, сессия уничтожается |
 | `incorrect answer` | неверный ответ |
+| `suspicious behavior` | поведенческий анализ отклонил запрос (403), токен уничтожается |
+| `invalid events` | events имеет неверный формат |
+| `events overflow` | превышены лимиты телеметрии (1000 мышь / 100 клавиш) |
 | `token not verified` | капча не пройдена перед validate |
 | `invalid token` | токен недействителен |
 
 ## Безопасность
 
 - Ответ капчи существует только на сервере в виде HMAC-хеша — клиент получает только изображение
+- Поведенческий анализ: боты с верным ответом отклоняются по аномальной телеметрии
 - Все токены подписаны HMAC-SHA256; подделка подписи уничтожает сессию
 - Rate limiting на уровне IP: 10 запросов в минуту на challenge и verify
+- Поведенческие паттерны по IP: детект скриптовых пулов и ферм по интервалам запросов
 - Максимум 3 попытки ввода на одну капчу
 - Одноразовое использование токенов (validate + invalidate)
 - Автоматическая очистка истекших сессий на каждом запросе
@@ -392,3 +590,5 @@ HMAC-ключ генерируется из /dev/urandom при каждом с�
 ## Тестирование
 
 Откройте в браузере `http://localhost:8090` — на странице тестовый клиент с изображением капчи.
+
+Демо встраивания на сторонний сайт: `http://localhost:8090/embed-demo` — показывает использование `CaptchaClient` как отдельного модуля: сайт сам делает интерфейс, капча даёт только инструменты.

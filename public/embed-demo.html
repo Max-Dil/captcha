@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>CaptchaClient — пример встраивания</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            max-width: 420px;
+            margin: 40px auto;
+            padding: 0 20px;
+        }
+        .form { border: 1px solid #ddd; border-radius: 8px; padding: 20px; }
+        input, button { display: block; width: 100%; padding: 10px; margin-top: 10px; }
+        button { background: #2c6fdb; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+        button:disabled { background: #999; }
+        #captcha-area { margin-top: 15px; display: none; }
+        #captcha-area svg { max-width: 100%; }
+        #captcha-msg { font-size: 13px; color: #555; min-height: 18px; }
+        #result { margin-top: 15px; font-size: 13px; word-break: break-all; }
+    </style>
+</head>
+<body>
+    <div class="form">
+        <h3>Регистрация (демо интеграции)</h3>
+        <p style="font-size:13px;color:#888;">Сайт сам делает интерфейс, капча — только инструменты.</p>
+
+        <input type="text" id="email" placeholder="Email">
+        <div id="captcha-area">
+            <div id="captcha-image"></div>
+            <div id="captcha-msg"></div>
+            <input type="text" id="captcha-input" placeholder="Символы с картинки" autocomplete="off">
+            <button id="captcha-reload">Другая картинка</button>
+        </div>
+        <button id="submit">Зарегистрироваться</button>
+        <div id="result"></div>
+    </div>
+
+    <script src="/captcha-client.js"></script>
+    <script>
+        var captcha = new CaptchaClient({ apiBase: '' });
+        var solved = null;
+
+        captcha.on('challenge', function(data) {
+            captcha.render(document.getElementById('captcha-image'));
+            document.getElementById('captcha-area').style.display = 'block';
+            document.getElementById('captcha-msg').textContent = 'Капча истекает через ' + data.expiresIn + ' сек';
+        });
+
+        captcha.on('success', function(result) {
+            solved = result;
+            document.getElementById('captcha-area').style.display = 'none';
+            document.getElementById('result').innerHTML =
+                'Пройдено, score: ' + result.score + '<br>token: ' + result.token + '<br>sig: ' + result.accessSignature;
+        });
+
+        captcha.on('failure', function(f) {
+            document.getElementById('result').textContent = '';
+            if (f.error === 'incorrect answer') {
+                document.getElementById('captcha-msg').textContent = 'Неверно, попробуйте ещё';
+            } else {
+                document.getElementById('captcha-msg').textContent = 'Отклонено: ' + f.error + ' (score ' + f.score + ')';
+                captcha.reset();
+            }
+        });
+
+        captcha.on('error', function(e) {
+            document.getElementById('captcha-msg').textContent = 'Ошибка сети';
+        });
+
+        document.getElementById('submit').addEventListener('click', function() {
+            var btn = this;
+            var out = document.getElementById('result');
+
+            if (solved) {
+                out.textContent = 'Данные формы + token ' + solved.token.substring(0, 16) + '... уходят на бекенд';
+                return;
+            }
+
+            if (!captcha.token) {
+                out.textContent = '';
+                captcha.start();
+                return;
+            }
+
+            var answer = document.getElementById('captcha-input').value.trim();
+            if (!answer) return;
+
+            btn.disabled = true;
+            captcha.verify(answer)
+                .catch(function(err) {
+                    if (err.permanent) {
+                        document.getElementById('captcha-input').value = '';
+                    }
+                })
+                .finally(function() {
+                    btn.disabled = false;
+                });
+        });
+
+        document.getElementById('captcha-reload').addEventListener('click', function() {
+            captcha.reset();
+        });
+
+        captcha.attachInput(document.getElementById('captcha-input'));
+    </script>
+</body>
+</html>

@@ -1,9 +1,15 @@
 local luhtp = require("luhtp.init")
 local json = require("cjson")
 local captcha_lib = require("lib.captcha")
+local behavior_lib = require("lib.behavior")
 
 local captcha = captcha_lib:new({
     text_length = 6
+})
+
+local behavior = behavior_lib:new({
+    pass_score = 60,
+    min_solve_time = 1.2
 })
 
 local server = luhtp.server:new()
@@ -16,6 +22,7 @@ server:use(luhtp.cors({
 
 server:use(function(req, res, next)
     captcha:cleanup()
+    behavior:cleanup()
     next()
 end)
 
@@ -29,6 +36,14 @@ end
 
 server:get("/", function(req, res)
     res:send_file("public/index.html")
+end)
+
+server:get("/captcha-client.js", function(req, res)
+    res:send_file("public/captcha-client.js")
+end)
+
+server:get("/embed-demo", function(req, res)
+    res:send_file("public/embed-demo.html")
 end)
 
 server:get("/api/captcha/challenge", function(req, res)
@@ -90,9 +105,43 @@ server:post("/api/captcha/verify", function(req, res)
         return
     end
 
+    local events = body.events
+    if events ~= nil and type(events) ~= "table" then
+        res:status(400):json({
+            success = false,
+            error = "invalid events"
+        })
+        return
+    end
+
+    if type(events) == "table" then
+        local n_mouse = (type(events.mouse) == "table" and #events.mouse) or 0
+        local n_keys = (type(events.keys) == "table" and #events.keys) or 0
+        if n_mouse > 1000 or n_keys > 100 then
+            res:status(400):json({
+                success = false,
+                error = "events overflow"
+            })
+            return
+        end
+    end
+
+    local analysis = behavior:evaluate(ip, events)
+
+    if not analysis.trusted then
+        captcha:invalidate_token(body.token)
+        res:status(403):json({
+            success = false,
+            error = "suspicious behavior",
+            score = analysis.score
+        })
+        return
+    end
+
     res:json({
         success = true,
         message = "captcha verified",
+        score = analysis.score,
         access_signature = captcha.sessions[body.token].access_signature
     })
 end)

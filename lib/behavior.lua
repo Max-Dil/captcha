@@ -1,0 +1,311 @@
+local captcha_lib = require("lib.captcha")
+
+local behavior = {}
+behavior.__index = behavior
+
+local DEFAULTS = {
+    pass_score = 60,
+    min_solve_time = 1.2,
+    max_score_decay = 0.5
+}
+
+function behavior:new(config)
+    local obj = {
+        config = {},
+        ip_history = {}
+    }
+    if config then
+        for k, v in pairs(config) do
+            obj.config[k] = v
+        end
+    end
+    for k, v in pairs(DEFAULTS) do
+        if obj.config[k] == nil then
+            obj.config[k] = v
+        end
+    end
+    setmetatable(obj, behavior)
+    return obj
+end
+
+local function clamp(v, min, max)
+    if v < min then return min end
+    if v > max then return max end
+    return v
+end
+
+local function mean(t, n)
+    local s = 0
+    for i = 1, n do s = s + t[i] end
+    return s / n
+end
+
+local function variance(t, n)
+    if n < 2 then return 0 end
+    local m = mean(t, n)
+    local s = 0
+    for i = 1, n do
+        local d = t[i] - m
+        s = s + d * d
+    end
+    return s / (n - 1)
+end
+
+function behavior:cleanup()
+    local now = os.time()
+    for ip, data in pairs(self.ip_history) do
+        if data.updated_at + 300 < now then
+            self.ip_history[ip] = nil
+        end
+    end
+end
+
+function behavior:analyze_events(events)
+    local score = 50
+
+    if type(events) ~= "table" then
+        return 0, { reason = "no events" }
+    end
+
+    local mouse = events.mouse
+    local keys = events.keys
+    local meta = events.meta or {}
+
+    local details = {}
+
+    if type(mouse) == "table" and #mouse >= 10 then
+        local points = mouse
+        local n = #mouse
+
+        local distances = {}
+        local angles = {}
+        local velocities = {}
+        local path_length = 0
+        local total_time = 0
+
+        local prev = nil
+        for i = 1, n do
+            local p = points[i]
+            if type(p) ~= "table" or type(p.x) ~= "number" or type(p.y) ~= "number" or type(p.t) ~= "number" then
+                score = score - 40
+                details.bad_events = true
+                break
+            end
+
+            if prev then
+                local dx = p.x - prev.x
+                local dy = p.y - prev.y
+                local dt = p.t - prev.t
+                local dist = math.sqrt(dx * dx + dy * dy)
+
+                if dist > 0.01 then
+                    distances[#distances + 1] = dist
+                    angles[#angles + 1] = math.atan2(dy, dx)
+                    if dt > 0 and dt < 2000 then
+                        velocities[#velocities + 1] = dist / dt
+                        path_length = path_length + dist
+                        total_time = total_time + dt
+                    end
+
+                    if dist > 400 then
+                        score = score - 15
+                        details.teleport = true
+                    end
+                end
+            end
+            prev = p
+        end
+
+        local nd = #distances
+        if nd >= 8 then
+            local avg_v = mean(velocities, #velocities)
+            local v_var = variance(velocities, #velocities)
+
+            if avg_v > 4 then
+                score = score - 20
+                details.too_fast = true
+            elseif avg_v < 0.02 then
+                score = score - 10
+                details.too_slow = true
+            end
+
+            local v_cv = avg_v > 0 and math.sqrt(v_var) / avg_v or 0
+            if v_cv < 0.25 then
+                score = score - 25
+                details.robotic_velocity = true
+            elseif v_cv > 0.4 then
+                score = score + 10
+            end
+
+            local angle_changes = 0
+            for i = 2, #angles do
+                local da = math.abs(angles[i] - angles[i - 1])
+                if da > math.pi then da = math.pi * 2 - da end
+                if da > 0.15 then
+                    angle_changes = angle_changes + 1
+                end
+            end
+
+            local turn_ratio = angle_changes / nd
+            if turn_ratio < 0.05 then
+                score = score - 25
+                details.straight_line = true
+            elseif turn_ratio > 0.15 then
+                score = score + 10
+            end
+
+            details.turn_ratio = string.format("%.2f", turn_ratio)
+            details.v_cv = string.format("%.2f", v_cv)
+        end
+
+        if #points > 800 then
+            score = score - 10
+            details.event_flood = true
+        end
+    else
+        score = score - 15
+        details.no_mouse = true
+    end
+
+    if type(keys) == "table" and #keys >= 2 then
+        local intervals = {}
+        local prev = nil
+        for i = 1, #keys do
+            local k = keys[i]
+            if type(k) ~= "table" or type(k.t) ~= "number" then
+                score = score - 30
+                details.bad_keys = true
+                break
+            end
+            if prev then
+                local dt = k.t - prev
+                if dt >= 0 and dt < 10000 then
+                    intervals[#intervals + 1] = dt
+                end
+                if dt > 0 and dt < 15 then
+                    score = score - 30
+                    details.machine_typing = true
+                end
+            end
+            prev = k.t
+        end
+
+        local ni = #intervals
+        if ni >= 2 then
+            local m = mean(intervals, ni)
+            local v = variance(intervals, ni)
+            local cv = m > 0 and math.sqrt(v) / m or 0
+
+            if cv < 0.1 then
+                score = score - 25
+                details.mechanical_typing = true
+            elseif cv > 0.3 then
+                score = score + 8
+            end
+            details.key_cv = string.format("%.2f", cv)
+        end
+    end
+
+    if type(meta.solve_time) == "number" then
+        local st = meta.solve_time
+        if st < self.config.min_solve_time * 1000 then
+            score = score - 40
+            details.solved_too_fast = true
+        elseif st > 60000 then
+            score = score - 10
+        else
+            score = score + 5
+        end
+        details.solve_time = string.format("%.0f", st)
+    else
+        score = score - 20
+        details.no_solve_time = true
+    end
+
+    if meta.screen and type(meta.screen.w) == "number" and meta.screen.w < 100 then
+        score = score - 20
+        details.tiny_screen = true
+    end
+
+    score = clamp(score, 0, 100)
+    return math.floor(score), details
+end
+
+function behavior:check_ip_pattern(ip, now)
+    now = now or os.time()
+    local hist = self.ip_history[ip]
+
+    if not hist then
+        self.ip_history[ip] = {
+            requests = { now },
+            updated_at = now
+        }
+        return true, {}
+    end
+
+    local reqs = hist.requests
+    reqs[#reqs + 1] = now
+    if #reqs > 20 then
+        table.remove(reqs, 1)
+    end
+    hist.updated_at = now
+
+    local flags = {}
+
+    if #reqs >= 5 then
+        local intervals = {}
+        for i = 2, #reqs do
+            intervals[#intervals + 1] = reqs[i] - reqs[i - 1]
+        end
+
+        local m = mean(intervals, #intervals)
+        local v = variance(intervals, #intervals)
+        local cv = m > 0 and math.sqrt(v) / m or 0
+
+        if cv < 0.05 and m < 10 then
+            flags.precise_interval = true
+        end
+    end
+
+    local solves_last_minute = 0
+    for i = #reqs, 1, -1 do
+        if now - reqs[i] <= 60 then
+            solves_last_minute = solves_last_minute + 1
+        else
+            break
+        end
+    end
+    if solves_last_minute > 15 then
+        flags.high_frequency = true
+    end
+
+    local trusted = not flags.precise_interval and not flags.high_frequency
+    return trusted, flags
+end
+
+function behavior:evaluate(ip, events)
+    local trusted, flags = self:check_ip_pattern(ip)
+    local score, details = self:analyze_events(events)
+
+    for flag in pairs(flags) do
+        details["ip_" .. flag] = true
+    end
+
+    if flags.precise_interval then
+        score = score - 30
+    end
+    if flags.high_frequency then
+        score = score - 20
+    end
+
+    score = clamp(math.floor(score), 0, 100)
+
+    return {
+        score = score,
+        trusted = score >= self.config.pass_score,
+        ip_trusted = trusted,
+        details = details
+    }
+end
+
+return behavior

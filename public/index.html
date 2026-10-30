@@ -154,6 +154,43 @@
     <script>
         let currentToken = null;
         let currentSignature = null;
+        let challengeShownAt = 0;
+
+        const telemetry = {
+            mouse: [],
+            keys: [],
+            meta: {}
+        };
+
+        function collectMouse(x, y) {
+            if (telemetry.mouse.length < 1000) {
+                telemetry.mouse.push({ x: x, y: y, t: performance.now() });
+            }
+        }
+
+        function collectKey() {
+            if (telemetry.keys.length < 100) {
+                telemetry.keys.push({ t: performance.now() });
+            }
+        }
+
+        function resetTelemetry() {
+            telemetry.mouse = [];
+            telemetry.keys = [];
+            telemetry.meta = {
+                solve_time: 0,
+                screen: {
+                    w: screen.width || 0,
+                    h: screen.height || 0
+                }
+            };
+        }
+
+        document.addEventListener('mousemove', function(e) {
+            collectMouse(e.clientX, e.clientY);
+        });
+
+        document.getElementById('answer').addEventListener('keydown', collectKey);
 
         function showStatus(message, type) {
             const status = document.getElementById('status');
@@ -183,6 +220,8 @@
                     currentToken = data.token;
                     currentSignature = data.signature;
                     box.innerHTML = data.image;
+                    challengeShownAt = performance.now();
+                    resetTelemetry();
                     setBusy(false);
                 } else {
                     box.innerHTML = '<div style="color:#c0392b;font-size:14px;">' + data.error + '</div>';
@@ -205,6 +244,7 @@
             }
 
             setBusy(true);
+            telemetry.meta.solve_time = performance.now() - challengeShownAt;
 
             try {
                 const response = await fetch('/api/captcha/verify', {
@@ -213,14 +253,19 @@
                     body: JSON.stringify({
                         token: currentToken,
                         answer: answer,
-                        signature: currentSignature
+                        signature: currentSignature,
+                        events: {
+                            mouse: telemetry.mouse,
+                            keys: telemetry.keys,
+                            meta: telemetry.meta
+                        }
                     })
                 });
 
                 const data = await response.json();
 
                 if (data.success) {
-                    showStatus('Капча пройдена успешно!', 'success');
+                    showStatus('Капча пройдена! Оценка поведения: ' + data.score + '/100', 'success');
                     const display = document.getElementById('token-display');
                     display.innerHTML = '<b>Токен:</b> ' + currentToken +
                         '<br><b>Подпись доступа:</b> ' + data.access_signature;
@@ -231,6 +276,9 @@
                     document.getElementById('answer').value = '';
                     document.getElementById('answer').focus();
                     setBusy(false);
+                } else if (data.error === 'suspicious behavior') {
+                    showStatus('Поведение похоже на автоматическое (оценка: ' + data.score + '/100). Попробуйте ещё раз.', 'error');
+                    loadChallenge();
                 } else {
                     showStatus('Ошибка: ' + data.error, 'error');
                     loadChallenge();
