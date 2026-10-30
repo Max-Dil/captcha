@@ -1,5 +1,6 @@
 local crypto = require("lib.crypto")
 local bit = require("bit")
+local band, lshift = bit.band, bit.lshift
 
 local captcha = {}
 captcha.__index = captcha
@@ -141,7 +142,8 @@ function captcha:new(config)
             max_attempts = 3,
             rate_window = 60,
             rate_limit = 10,
-            text_length = 6
+            text_length = 6,
+            pow_difficulty = 18
         }
     }
     if config then
@@ -218,8 +220,15 @@ function captcha:create_challenge()
     local now = os.time()
     local expires_at = now + self.config.challenge_ttl
 
+    local pow_salt = generate_token()
+    if not pow_salt then
+        return nil, "failed to generate challenge"
+    end
+
     self.sessions[token] = {
         answer_hash = hmac(self.config.secret, text:lower()),
+        pow_salt = pow_salt,
+        pow_difficulty = self.config.pow_difficulty,
         created_at = now,
         expires_at = expires_at,
         attempts = 0,
@@ -228,10 +237,41 @@ function captcha:create_challenge()
 
     local svg = render_svg(text)
 
-    return token, svg, expires_at, self:sign(token, expires_at)
+    return token, svg, expires_at, self:sign(token, expires_at), pow_salt, self.config.pow_difficulty
 end
 
-function captcha:verify_challenge(token, answer, signature)
+function captcha:check_pow(session, solution)
+    if not session or not session.pow_salt then
+        return false
+    end
+
+    local n = tonumber(solution)
+    if not n or n < 0 or n ~= math.floor(n) or n > 2^53 then
+        return false
+    end
+
+    local h = crypto.sha256(session.pow_salt .. tostring(n))
+    local bits = 0
+    for i = 1, 32 do
+        local b = tonumber(h:sub((i - 1) * 2 + 1, i * 2), 16)
+        if b == 0 then
+            bits = bits + 8
+        else
+            for j = 7, 0, -1 do
+                if band(b, lshift(1, j)) == 0 then
+                    bits = bits + 1
+                else
+                    break
+                end
+            end
+            break
+        end
+    end
+
+    return bits >= session.pow_difficulty
+end
+
+function captcha:verify_challenge(token, answer, signature, pow_solution)
     if not token or not answer then
         return false, "invalid parameters"
     end
@@ -254,6 +294,11 @@ function captcha:verify_challenge(token, answer, signature)
     if signature and signature ~= self:sign(token, session.expires_at) then
         self.sessions[token] = nil
         return false, "invalid signature"
+    end
+
+    if not self:check_pow(session, pow_solution) then
+        self.sessions[token] = nil
+        return false, "invalid proof of work"
     end
 
     session.attempts = session.attempts + 1

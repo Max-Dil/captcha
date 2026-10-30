@@ -57,7 +57,7 @@ server:get("/api/captcha/challenge", function(req, res)
         return
     end
 
-    local token, svg, expires_at, signature = captcha:create_challenge()
+    local token, svg, expires_at, signature, pow_salt, pow_difficulty = captcha:create_challenge()
     if not token then
         res:status(500):json({
             success = false,
@@ -71,7 +71,12 @@ server:get("/api/captcha/challenge", function(req, res)
         token = token,
         image = svg,
         expires_in = expires_at - os.time(),
-        signature = signature
+        signature = signature,
+        pow = {
+            salt = pow_salt,
+            difficulty = pow_difficulty,
+            algorithm = "sha256(salt + nonce)"
+        }
     })
 end)
 
@@ -95,7 +100,7 @@ server:post("/api/captcha/verify", function(req, res)
         return
     end
 
-    local success, err = captcha:verify_challenge(body.token, body.answer, body.signature)
+    local success, err = captcha:verify_challenge(body.token, body.answer, body.signature, body.pow)
 
     if not success then
         res:status(400):json({

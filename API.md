@@ -5,6 +5,7 @@
 ## Особенности
 
 - SVG-капча, генерируемая на сервере (искажения, шум, повороты символов)
+- Proof-of-Work: каждая попытка verify требует CPU-работы — массовые атаки невыгодны
 - Поведенческий анализ: траектория мыши, динамика ввода, время решения, паттерны по IP
 - Ответ хранится только как HMAC-SHA256 хеш — утечка JSON не раскрывает ответ
 - HMAC-подписи токенов — защита от подделки запросов
@@ -32,9 +33,11 @@
 Браузер                          CAPTCHA API                Ваш бекенд
    |                                  |                          |
    |-- GET /challenge --------------->|                          |
-   |<-- token + SVG + signature ------|                          |
+   |<-- token + SVG + pow + signature-|                          |
    |                                  |                          |
-   |-- POST /verify {answer+events} ->|                          |
+   |-- майнинг PoW (Web Worker)       |                          |
+   |                                  |                          |
+   |-- POST /verify {answer+pow+events} ->|                      |
    |<-- access_signature -------------|                          |
    |                                  |                          |
    |-- запрос к вашему API --------------------------->|         |
@@ -59,7 +62,12 @@ GET /api/captcha/challenge
   "token": "9c2d177915a99399e501b4472f148856dd7...",
   "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" ...>...</svg>",
   "expires_in": 120,
-  "signature": "31f277b48a80af65369780cddd9729de..."
+  "signature": "31f277b48a80af65369780cddd9729de...",
+  "pow": {
+    "salt": "a3f8c92e1b74d6f0e5c3a1b8d7f2e4c6...",
+    "difficulty": 18,
+    "algorithm": "sha256(salt + nonce)"
+  }
 }
 ```
 
@@ -67,6 +75,7 @@ GET /api/captcha/challenge
 - `image` — SVG-изображение с искажёнными символами (отображается в браузере)
 - `expires_in` — время жизни капчи в секундах
 - `signature` — HMAC-подпись, обязательна при verify
+- `pow` — задание proof-of-work: клиент обязан найти nonce до verify
 
 Ответ никогда не содержит сам текст капчи.
 
@@ -80,6 +89,7 @@ Content-Type: application/json
   "token": "9c2d177915a99399e501b4472f148856dd7...",
   "answer": "ab3kp9",
   "signature": "31f277b48a80af65369780cddd9729de...",
+  "pow": 470683,
   "events": {
     "mouse": [
       {"x": 10, "y": 10, "t": 0},
@@ -98,6 +108,8 @@ Content-Type: application/json
   }
 }
 ```
+
+- `pow` — найденный nonce (обязателен, см. Proof-of-Work ниже)
 
 Успешный ответ:
 ```json
@@ -131,6 +143,50 @@ Content-Type: application/json
 Неверная подпись или превышение попыток уничтожает сессию — потребуется новая капча. Регистр ответа не важен.
 
 Лимиты на events: максимум 1000 точек мыши и 100 событий клавиатуры — превышение отклоняется с ошибкой `events overflow`.
+
+## Proof-of-Work
+
+Каждый verify требует вычислительной работы: клиент должен найти nonce, при котором `sha256(salt + nonce)` имеет не менее `difficulty` ведущих нулевых бит. Это делает каждую попытку прохождения платной по CPU — массовые атаки становятся экономически невыгодными.
+
+### Как это работает
+
+1. Challenge выдаёт `pow: {salt, difficulty}` — salt уникален для каждой сессии
+2. Клиент перебирает nonce = 0, 1, 2, ... пока хеш `sha256(salt + nonce)` не начнётся с `difficulty` нулевых бит
+3. Найденный nonce передаётся в поле `pow` при verify
+4. Сервер проверяет хеш за одну операцию; при неудаче сессия уничтожается — потраченная работа бота теряется впустую
+
+При difficulty 18 средняя работа — ~260 000 итераций: ~0.1 сек в браузере (Web Worker), ~0.3 сек на серверном Lua. Для человека это незаметно, для бота при миллионах попыток — сотни часов CPU.
+
+### Клиентская реализация
+
+```javascript
+function checkHash(hex, difficulty) {
+    const fullBytes = Math.floor(difficulty / 8);
+    const prefix = '0'.repeat(2 * fullBytes);
+    const rem = difficulty % 8;
+    if (!hex.startsWith(prefix)) return false;
+    if (rem > 0) {
+        return parseInt(hex.substr(2 * fullBytes, 2), 16) < (1 << (8 - rem));
+    }
+    return true;
+}
+
+async function solvePow(salt, difficulty) {
+    // лучше в Web Worker — не блокирует UI
+    let nonce = 0;
+    while (true) {
+        const h = sha256Hex(salt + nonce);
+        if (checkHash(h, difficulty)) return nonce;
+        nonce++;
+    }
+}
+```
+
+Шаблон проверки: `2 * fullBytes` hex-символов «0» покрывают целые байты, остаточные биты (`rem`) проверяются сравнением следующего байта с `2^(8 - rem)`.
+
+### Ключевое свойство
+
+PoW проверяется **до** ответа и поведения, а любая ошибка (неверный ответ, подозрительное поведение, плохая подпись) уничтожает сессию вместе с решённым PoW. Боту нужно заново майнить на каждую попытку — скорость перебора ответов падает с сотен в секунду до единиц в минуту на ядро.
 
 ## Поведенческий анализ
 
@@ -254,9 +310,12 @@ const captcha = new CaptchaClient({
     maxMouse: 1000,      // лимит точек мыши
     maxKeys: 100,        // лимит событий клавиатуры
     autoTelemetry: true, // автоматический сбор мыши/клавиатуры
-    timeout: 15000       // таймаут запросов (мс)
+    timeout: 15000,      // таймаут запросов (мс)
+    powTimeout: 60000    // таймаут решения proof-of-work (мс)
 });
 ```
+
+PoW решается автоматически в Web Worker (фолбэк — синхронный солвер с чанкингом). Клиенту делать ничего не нужно: `start()` возвращается после получения challenge, а nonce подставляется в verify сам. Прогресс виден через события `pow-start` / `pow-done`.
 
 ### Методы
 
@@ -272,7 +331,9 @@ const captcha = new CaptchaClient({
 ### События
 
 ```javascript
-captcha.on('challenge', data => {});   // {image, expiresIn, token} — капча получена
+captcha.on('challenge', data => {});   // {image, expiresIn, token, powDifficulty} — капча получена
+captcha.on('pow-start', data => {});   // {difficulty} — начался майнинг PoW
+captcha.on('pow-done', data => {});    // {nonce} — PoW решён
 captcha.on('success', result => {});   // {token, accessSignature, score} — пройдена
 captcha.on('failure', failure => {});  // {error, score, permanent} — отклонена
 captcha.on('loading', () => {});       // запрос challenge в полёте
@@ -540,7 +601,8 @@ config = {
     max_attempts = 3,       -- максимальное количество попыток ввода
     rate_window = 60,       -- окно rate limit (секунды)
     rate_limit = 10,        -- максимальное количество запросов с одного IP в окне
-    text_length = 6         -- количество символов на изображении
+    text_length = 6,        -- количество символов на изображении
+    pow_difficulty = 18     -- сложность proof-of-work (ведущие нулевые биты)
 }
 ```
 
@@ -562,6 +624,7 @@ HMAC-ключ генерируется из /dev/urandom при каждом с�
 |---|---|
 | `rate limit exceeded` | превышен лимит запросов с IP (429) |
 | `missing token or answer` | отсутствуют обязательные параметры |
+| `invalid proof of work` | PoW не решён, неверен или не передан — сессия уничтожается |
 | `invalid signature` | подпись не совпадает, сессия уничтожается |
 | `token not found` | токен не существует или уничтожен |
 | `token expired` | время жизни токена истекло |
@@ -577,7 +640,8 @@ HMAC-ключ генерируется из /dev/urandom при каждом с�
 ## Безопасность
 
 - Ответ капчи существует только на сервере в виде HMAC-хеша — клиент получает только изображение
-- Поведенческий анализ: боты с верным ответом отклоняются по аномальной телеметрии
+- Proof-of-Work: каждая попытка verify платная по CPU; неудача уничтожает сессию вместе с решённым PoW — массовые атаки экономически невыгодны
+- Поведенческий анализ: боты с верным ответом и решённым PoW отклоняются по аномальной телеметрии
 - Все токены подписаны HMAC-SHA256; подделка подписи уничтожает сессию
 - Rate limiting на уровне IP: 10 запросов в минуту на challenge и verify
 - Поведенческие паттерны по IP: детект скриптовых пулов и ферм по интервалам запросов

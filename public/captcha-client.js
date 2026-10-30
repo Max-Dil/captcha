@@ -14,8 +14,82 @@
         maxMouse: 1000,
         maxKeys: 100,
         autoTelemetry: true,
-        timeout: 15000
+        timeout: 15000,
+        powTimeout: 60000
     };
+
+    function sha256Hex(ascii) {
+        function rightRotate(v, a) { return (v >>> a) | (v << (32 - a)); }
+        var mathPow = Math.pow, maxWord = mathPow(2, 32);
+        var result = "";
+        var words = [], asciiBitLength = ascii.length * 8;
+        var hash = sha256Hex.h = sha256Hex.h || [], k = sha256Hex.k = sha256Hex.k || [],
+            primeCounter = k.length;
+        var isComposite = {};
+        for (var candidate = 2; primeCounter < 64; candidate++) {
+            if (!isComposite[candidate]) {
+                for (var i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+                hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
+                k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
+            }
+        }
+        ascii += "\x80";
+        while (ascii.length % 64 - 56) ascii += "\x00";
+        for (i = 0; i < ascii.length; i++) {
+            var j = ascii.charCodeAt(i);
+            if (j >> 8) return;
+            words[i >> 2] |= j << ((3 - i) % 4) * 8;
+        }
+        words[words.length] = ((asciiBitLength / maxWord) | 0);
+        words[words.length] = (asciiBitLength);
+        for (j = 0; j < words.length;) {
+            var w = words.slice(j, j += 16);
+            var oldHash = hash;
+            hash = hash.slice(0, 8);
+            for (i = 0; i < 64; i++) {
+                var w15 = w[i - 15], w2 = w[i - 2];
+                var a = hash[0], e = hash[4];
+                var temp1 = hash[7] + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+                    + ((e & hash[5]) ^ ((~e) & hash[6])) + k[i]
+                    + (w[i] = (i < 16) ? w[i] : (
+                        w[i - 16] + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3))
+                        + w[i - 7] + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+                    ) | 0);
+                var temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22))
+                    + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+                hash = [(temp1 + temp2) | 0].concat(hash);
+                hash[4] = (hash[4] + temp1) | 0;
+            }
+            for (i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+        }
+        for (i = 0; i < 8; i++) {
+            for (j = 3; j + 1; j--) {
+                var b = (hash[i] >> (j * 8)) & 255;
+                result += ((b < 16) ? 0 : "") + b.toString(16);
+            }
+        }
+        return result;
+    }
+
+    var WORKER_SRC = 'var sha256 = ' + sha256Hex.toString() + ';\n' + [
+        'self.onmessage = function(e) {',
+        '  var salt = e.data.salt, difficulty = e.data.difficulty;',
+        '  var prefix = new Array(2 * Math.floor(difficulty / 8) + 1).join("0");',
+        '  var rem = difficulty % 8;',
+        '  var limit = rem > 0 ? Math.pow(2, 8 - rem) : 0;',
+        '  var nonce = 0;',
+        '  while (true) {',
+        '    var h = sha256(salt + nonce);',
+        '    var ok = h.lastIndexOf(prefix, 0) === 0;',
+        '    if (ok && rem > 0) {',
+        '      var byte = parseInt(h.substr(prefix.length, 2), 16);',
+        '      ok = byte < limit;',
+        '    }',
+        '    if (ok) { self.postMessage({ nonce: nonce }); return; }',
+        '    nonce++;',
+        '  }',
+        '};'
+    ].join('\n');
 
     function CaptchaClient(options) {
         this.options = {};
@@ -34,6 +108,7 @@
         this.expiresIn = 0;
         this.shownAt = 0;
         this.active = false;
+        this.pow = { salt: null, difficulty: 0, solution: null };
 
         this.telemetry = {
             mouse: [],
@@ -128,23 +203,95 @@
             self.image = data.image;
             self.expiresIn = data.expires_in;
             self.shownAt = self._now();
+            self.pow = {
+                salt: data.pow ? data.pow.salt : null,
+                difficulty: data.pow ? data.pow.difficulty : 0,
+                solution: null
+            };
 
             self._emit('challenge', {
                 image: data.image,
                 expiresIn: data.expires_in,
-                token: data.token
+                token: data.token,
+                powDifficulty: self.pow.difficulty
             });
 
-            return {
+            var challengeResult = {
                 image: data.image,
                 expiresIn: data.expires_in,
-                token: data.token
+                token: data.token,
+                powDifficulty: self.pow.difficulty
             };
+
+            if (!self.pow.salt) {
+                return challengeResult;
+            }
+
+            self._emit('pow-start', { difficulty: self.pow.difficulty });
+
+            return self._solvePow(self.pow.salt, self.pow.difficulty).then(function(nonce) {
+                self.pow.solution = nonce;
+                self._emit('pow-done', { nonce: nonce });
+                return challengeResult;
+            });
         }, function(err) {
             self.active = false;
             self._emit('error', { error: 'network', detail: String(err) });
             throw err;
         });
+    };
+
+    CaptchaClient.prototype._solvePow = function(salt, difficulty) {
+        var self = this;
+
+        if (!salt || !difficulty) {
+            return Promise.resolve(null);
+        }
+
+        return new Promise(function(resolve, reject) {
+            var worker = null;
+            var timeoutId = setTimeout(function() {
+                reject(new Error('pow timeout'));
+            }, self.options.powTimeout);
+
+            try {
+                var blob = new Blob([WORKER_SRC], { type: 'application/javascript' });
+                worker = new Worker(URL.createObjectURL(blob));
+                worker.onmessage = function(e) {
+                    clearTimeout(timeoutId);
+                    worker.terminate();
+                    resolve(e.data.nonce);
+                };
+                worker.onerror = function() {
+                    clearTimeout(timeoutId);
+                    worker.terminate();
+                    resolve(self._solvePowSync(salt, difficulty));
+                };
+                worker.postMessage({ salt: salt, difficulty: difficulty });
+            } catch (e) {
+                clearTimeout(timeoutId);
+                resolve(self._solvePowSync(salt, difficulty));
+            }
+        });
+    };
+
+    CaptchaClient.prototype._solvePowSync = function(salt, difficulty) {
+        var prefix = new Array(2 * Math.floor(difficulty / 8) + 1).join('0');
+        var rem = difficulty % 8;
+        var limit = rem > 0 ? Math.pow(2, 8 - rem) : 0;
+        var nonce = 0;
+        var deadline = Date.now() + this.options.powTimeout;
+
+        while (Date.now() < deadline) {
+            var h = sha256Hex(salt + nonce);
+            var ok = (h.substring(0, prefix.length) === prefix);
+            if (ok && rem > 0) {
+                ok = parseInt(h.substr(prefix.length, 2), 16) < limit;
+            }
+            if (ok) return nonce;
+            nonce++;
+        }
+        throw new Error('pow timeout');
     };
 
     CaptchaClient.prototype.render = function(container) {
@@ -176,6 +323,7 @@
             token: this.token,
             answer: answer,
             signature: this.signature,
+            pow: this.pow.solution,
             events: {
                 mouse: this.telemetry.mouse,
                 keys: this.telemetry.keys,
@@ -219,6 +367,7 @@
         this.token = null;
         this.signature = null;
         this.image = null;
+        this.pow = { salt: null, difficulty: 0, solution: null };
         this._resetTelemetry();
         return this.start();
     };
