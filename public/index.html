@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CAPTCHA Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 500px;
+            width: 100%;
+            padding: 40px;
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 28px;
+        }
+        
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+        
+        .captcha-box {
+            background: #f8f9fa;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        
+        .challenge-text {
+            font-size: 32px;
+            font-weight: bold;
+            letter-spacing: 8px;
+            color: #333;
+            margin: 20px 0;
+            user-select: none;
+            font-family: 'Courier New', monospace;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .status {
+            padding: 12px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            display: none;
+        }
+        
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        
+        .status.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        
+        input[type="text"] {
+            width: 100%;
+            padding: 14px;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 16px;
+            margin-bottom: 15px;
+            transition: border-color 0.3s;
+            text-align: center;
+            letter-spacing: 4px;
+            font-family: 'Courier New', monospace;
+        }
+        
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        button {
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-bottom: 10px;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+        
+        .btn-secondary:hover:not(:disabled) {
+            background: #5a6268;
+        }
+        
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+        
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .api-section {
+            margin-top: 30px;
+            padding-top: 30px;
+            border-top: 2px solid #e9ecef;
+        }
+        
+        .api-section h2 {
+            font-size: 20px;
+            color: #333;
+            margin-bottom: 15px;
+        }
+        
+        .api-example {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            overflow-x: auto;
+            margin-bottom: 15px;
+        }
+        
+        .token-display {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            padding: 12px;
+            border-radius: 6px;
+            word-break: break-all;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            margin-top: 15px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>CAPTCHA System</h1>
+        <p class="subtitle">Защита от ботов с простой интеграцией</p>
+        
+        <div class="status" id="status"></div>
+        
+        <div class="captcha-box">
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <p>Загрузка...</p>
+            </div>
+            <div id="captcha-content" style="display: none;">
+                <p style="color: #666; font-size: 14px; margin-bottom: 10px;">Введите символы:</p>
+                <div class="challenge-text" id="challenge"></div>
+            </div>
+        </div>
+        
+        <input type="text" id="answer" placeholder="Введите код" maxlength="6" autocomplete="off">
+        
+        <button class="btn-primary" id="verify-btn" onclick="verifyCaptcha()">Проверить</button>
+        <button class="btn-secondary" id="refresh-btn" onclick="loadChallenge()">Обновить капчу</button>
+        
+        <div class="token-display" id="token-display"></div>
+        
+        <div class="api-section">
+            <h2>API для интеграции</h2>
+            
+            <div class="api-example">
+GET /api/captcha/challenge
+→ {token, challenge}
+            </div>
+            
+            <div class="api-example">
+POST /api/captcha/verify
+{token, answer}
+→ {success}
+            </div>
+            
+            <div class="api-example">
+POST /api/captcha/validate
+{token}
+→ {success}
+            </div>
+            
+            <div class="api-example">
+POST /api/captcha/invalidate
+{token}
+→ {success}
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        let currentToken = null;
+        
+        function showStatus(message, type) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = 'status ' + type;
+            status.style.display = 'block';
+            setTimeout(() => {
+                status.style.display = 'none';
+            }, 5000);
+        }
+        
+        function showLoading(show) {
+            document.getElementById('loading').style.display = show ? 'block' : 'none';
+            document.getElementById('captcha-content').style.display = show ? 'none' : 'block';
+        }
+        
+        async function loadChallenge() {
+            showLoading(true);
+            document.getElementById('answer').value = '';
+            document.getElementById('token-display').style.display = 'none';
+            
+            try {
+                const response = await fetch('/api/captcha/challenge');
+                const data = await response.json();
+                
+                if (data.success) {
+                    currentToken = data.token;
+                    document.getElementById('challenge').textContent = data.challenge;
+                    showLoading(false);
+                    showStatus('Новая капча загружена', 'info');
+                } else {
+                    showStatus('Ошибка: ' + data.error, 'error');
+                    showLoading(false);
+                }
+            } catch (error) {
+                showStatus('Ошибка соединения', 'error');
+                showLoading(false);
+            }
+        }
+        
+        async function verifyCaptcha() {
+            const answer = document.getElementById('answer').value.trim();
+            
+            if (!answer) {
+                showStatus('Введите код', 'error');
+                return;
+            }
+            
+            if (!currentToken) {
+                showStatus('Сначала загрузите капчу', 'error');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/captcha/verify', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        token: currentToken,
+                        answer: answer
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    showStatus('Капча пройдена успешно!', 'success');
+                    document.getElementById('token-display').textContent = 'Токен: ' + currentToken;
+                    document.getElementById('token-display').style.display = 'block';
+                    document.getElementById('verify-btn').disabled = true;
+                    document.getElementById('answer').disabled = true;
+                } else {
+                    showStatus('Ошибка: ' + data.error, 'error');
+                    if (data.error === 'incorrect answer') {
+                        document.getElementById('answer').value = '';
+                        document.getElementById('answer').focus();
+                    } else {
+                        loadChallenge();
+                    }
+                }
+            } catch (error) {
+                showStatus('Ошибка соединения', 'error');
+            }
+        }
+        
+        document.getElementById('answer').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                verifyCaptcha();
+            }
+        });
+        
+        window.addEventListener('load', loadChallenge);
+    </script>
+</body>
+</html>

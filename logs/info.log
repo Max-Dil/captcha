@@ -1,0 +1,8 @@
+[2026-10-31 00:16:15] luhtp v1.0
+[2026-10-31 00:16:15] HTTP server listen to http://0.0.0.0:8090
+[2026-10-31 00:16:19] HTTP server 0.0.0.0:8090 closed
+[2026-10-31 00:18:48] luhtp v1.0
+[2026-10-31 00:18:48] HTTP server listen to http://0.0.0.0:8090
+[2026-10-31 00:19:18] HTTP new client connected 127.0.0.1:42116
+[2026-10-31 00:20:09] HTTP new client connected 127.0.0.1:47984
+[2026-10-31 00:20:09] HTTP new client connected 127.0.0.1:47992
