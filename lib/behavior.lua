@@ -1,5 +1,3 @@
-local captcha_lib = require("lib.captcha")
-
 local behavior = {}
 behavior.__index = behavior
 
@@ -153,8 +151,6 @@ function behavior:analyze_events(events)
 
             local turn_ratio = angle_changes / nd
 
-            -- steady velocity and a straight path are the same signal: a straight,
-            -- evenly paced move is what a hand does too, so penalise the pair once
             local synthetic = 0
             if v_cv < 0.25 then synthetic = synthetic + 1 end
             if turn_ratio < 0.05 then synthetic = synthetic + 1 end
@@ -179,7 +175,6 @@ function behavior:analyze_events(events)
             details.event_flood = true
         end
     else
-        -- touch devices, keyboard/accessibility users and short visits have no mousemove
         score = score - 5
         details.no_mouse = true
     end
@@ -227,7 +222,6 @@ function behavior:analyze_events(events)
         details.no_keys = true
     end
 
-    -- solved captcha without any human interaction at all
     if n_mouse == 0 and n_keys == 0 then
         score = score - 40
         details.no_interaction = true
