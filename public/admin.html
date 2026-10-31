@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CAPTCHA Monitor</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        :root {
+            --bg: #0b1324;
+            --panel: #111c33;
+            --panel-soft: #0e182b;
+            --border: #1e2d4a;
+            --text: #e6edf7;
+            --muted: #8ea1bd;
+            --accent: #3b82f6;
+            --green: #22c55e;
+            --red: #ef4444;
+            --amber: #f59e0b;
+            --violet: #8b5cf6;
+            --gray: #64748b;
+        }
+
+        body {
+            min-height: 100vh;
+            background:
+                radial-gradient(1200px 600px at 10% -10%, rgba(59, 130, 246, 0.14), transparent 55%),
+                radial-gradient(900px 500px at 110% 20%, rgba(139, 92, 246, 0.1), transparent 55%),
+                var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+            font-size: 14px;
+            padding-bottom: 40px;
+        }
+
+        .topbar {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            padding: 16px 28px;
+            background: rgba(11, 19, 36, 0.9);
+            border-bottom: 1px solid var(--border);
+            backdrop-filter: blur(10px);
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 180px;
+        }
+
+        .brand-mark {
+            width: 12px;
+            height: 12px;
+            border-radius: 3px;
+            background: var(--accent);
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.16);
+        }
+
+        .brand-title {
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .brand-sub {
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .toolbar {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+
+        .range {
+            display: inline-flex;
+            padding: 3px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            background: var(--panel-soft);
+        }
+
+        .range button {
+            border: none;
+            background: transparent;
+            color: var(--muted);
+            padding: 7px 13px;
+            border-radius: 7px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: background 0.2s, color 0.2s;
+        }
+
+        .range button:hover { color: var(--text); }
+        .range button.active { background: #1d3a66; color: #fff; }
+
+        .live {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            color: var(--muted);
+            white-space: nowrap;
+        }
+
+        .live-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--gray);
+        }
+
+        .live.ok .live-dot {
+            background: var(--green);
+            box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.14);
+        }
+
+        .live.error .live-dot {
+            background: var(--red);
+            box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.14);
+        }
+
+        .ghost {
+            padding: 8px 14px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: transparent;
+            color: var(--muted);
+            font-size: 13px;
+            cursor: pointer;
+            transition: border-color 0.2s, color 0.2s;
+        }
+
+        .ghost:hover { border-color: #31507a; color: var(--text); }
+
+        .layout {
+            max-width: 1360px;
+            margin: 0 auto;
+            padding: 26px 28px 0;
+            display: flex;
+            flex-direction: column;
+            gap: 22px;
+        }
+
+        .error-banner {
+            padding: 13px 16px;
+            border-radius: 10px;
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            background: rgba(239, 68, 68, 0.1);
+            color: #fca5a5;
+            font-size: 13px;
+        }
+
+        .section-head {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        h2 {
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+        }
+
+        .range-label {
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+        }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 18px;
+            min-width: 0;
+        }
+
+        .kpi {
+            padding: 15px 16px;
+            background: linear-gradient(180deg, rgba(30, 45, 74, 0.45), rgba(17, 28, 51, 0.9));
+        }
+
+        .kpi-label {
+            font-size: 12px;
+            color: var(--muted);
+            margin-bottom: 10px;
+            white-space: nowrap;
+        }
+
+        .kpi-value {
+            font-size: 26px;
+            font-weight: 600;
+            line-height: 1.1;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .kpi-sub {
+            margin-top: 6px;
+            font-size: 11px;
+            color: #6f819d;
+        }
+
+        .kpi-value.green { color: #4ade80; }
+        .kpi-value.red { color: #f87171; }
+        .kpi-value.amber { color: #fbbf24; }
+
+        .realtime-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 12px;
+        }
+
+        .rt {
+            padding: 14px 15px;
+        }
+
+        .rt-value {
+            font-size: 22px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .active-strip {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 12px;
+        }
+
+        .active-item {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            padding: 9px 13px;
+            border-radius: 9px;
+            border: 1px solid var(--border);
+            background: var(--panel-soft);
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .active-item strong {
+            color: var(--text);
+            font-size: 14px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .chart-card { padding: 18px 18px 10px; }
+
+        .chart-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .legend span {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .legend i {
+            width: 9px;
+            height: 9px;
+            border-radius: 2px;
+            display: inline-block;
+        }
+
+        .chart-wrap {
+            position: relative;
+            width: 100%;
+            height: 280px;
+        }
+
+        .chart-wrap-sm { height: 180px; }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .two-col {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+            gap: 22px;
+        }
+
+        .score-list {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            margin-top: 4px;
+        }
+
+        .score-row {
+            display: grid;
+            grid-template-columns: 66px 1fr 74px;
+            align-items: center;
+            gap: 12px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .score-track {
+            height: 9px;
+            border-radius: 6px;
+            background: #0a1220;
+            overflow: hidden;
+        }
+
+        .score-fill {
+            height: 100%;
+            border-radius: 6px;
+            background: linear-gradient(90deg, #2563eb, #60a5fa);
+            width: 0;
+            transition: width 0.4s ease;
+        }
+
+        .score-value {
+            text-align: right;
+            color: var(--text);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .table-wrap {
+            margin-top: 8px;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12.5px;
+        }
+
+        th {
+            text-align: left;
+            font-weight: 500;
+            color: var(--muted);
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            padding: 9px 8px;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+        }
+
+        td {
+            padding: 9px 8px;
+            border-bottom: 1px solid rgba(30, 45, 74, 0.55);
+            color: var(--text);
+            vertical-align: middle;
+        }
+
+        tr:last-child td { border-bottom: none; }
+
+        td.mono {
+            font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+            font-size: 12px;
+        }
+
+        td.muted { color: var(--muted); }
+        td.num { text-align: right; font-variant-numeric: tabular-nums; }
+        th.num { text-align: right; }
+
+        .empty {
+            padding: 18px 8px;
+            color: var(--muted);
+            font-size: 13px;
+            text-align: center;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-size: 11px;
+            background: rgba(59, 130, 246, 0.14);
+            color: #93c5fd;
+            white-space: nowrap;
+        }
+
+        .badge.green { background: rgba(34, 197, 94, 0.14); color: #86efac; }
+        .badge.red { background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
+        .badge.amber { background: rgba(245, 158, 11, 0.14); color: #fcd34d; }
+
+        .system-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 12px;
+            margin-top: 4px;
+        }
+
+        .system-item {
+            padding: 13px 14px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            background: var(--panel-soft);
+        }
+
+        .system-label {
+            font-size: 11px;
+            color: var(--muted);
+            margin-bottom: 7px;
+        }
+
+        .system-value {
+            font-size: 16px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .footer {
+            max-width: 1360px;
+            margin: 18px auto 0;
+            padding: 0 28px;
+            color: #6f819d;
+            font-size: 12px;
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        @media (max-width: 640px) {
+            .topbar { padding: 13px 16px; }
+            .layout { padding: 18px 16px 0; }
+            .footer { padding: 0 16px; }
+            .kpi-value { font-size: 22px; }
+            .rt-value { font-size: 20px; }
+        }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-mark"></span>
+            <div>
+                <div class="brand-title">CAPTCHA Monitor</div>
+                <div class="brand-sub">Статистика и мониторинг</div>
+            </div>
+        </div>
+        <div class="toolbar">
+            <div class="range" id="range">
+                <button type="button" data-days="7" class="active">7 дней</button>
+                <button type="button" data-days="14">14 дней</button>
+                <button type="button" data-days="30">30 дней</button>
+            </div>
+            <div class="live" id="live">
+                <span class="live-dot"></span>
+                <span id="live-text">Подключение</span>
+            </div>
+            <form method="post" action="/admin/logout">
+                <button type="submit" class="ghost">Выйти</button>
+            </form>
+        </div>
+    </header>
+
+    <main class="layout">
+        <div class="error-banner" id="error" hidden></div>
+
+        <section>
+            <div class="section-head">
+                <h2>Обзор</h2>
+                <span class="range-label" id="range-label">за 7 дней</span>
+            </div>
+            <div class="kpi-grid">
+                <article class="card kpi">
+                    <div class="kpi-label">Запросы</div>
+                    <div class="kpi-value" id="kpi-requests">0</div>
+                    <div class="kpi-sub">за период</div>
+                </article>
+                <article class="card kpi">
+                    <div class="kpi-label">Выдано капч</div>
+                    <div class="kpi-value" id="kpi-challenges">0</div>
+                    <div class="kpi-sub">за период</div>
+                </article>
+                <article class="card kpi">
+                    <div class="kpi-label">Успешно</div>
+                    <div class="kpi-value green" id="kpi-verified">0</div>
+                    <div class="kpi-sub">за период</div>
+                </article>
+                <article class="card kpi">
+                    <div class="kpi-label">Отклонено</div>
+                    <div class="kpi-value red" id="kpi-failed">0</div>
+                    <div class="kpi-sub">за период</div>
+                </article>
+                <article class="card kpi">
+                    <div class="kpi-label">Подозрительные</div>
+                    <div class="kpi-value amber" id="kpi-suspicious">0</div>
+                    <div class="kpi-sub">из отклонённых</div>
+                </article>
+                <article class="card kpi">
+                    <div class="kpi-label">Rate limit</div>
+                    <div class="kpi-value" id="kpi-ratelimited">0</div>
+                    <div class="kpi-sub">за период</div>
+                </article>
+                <article class="card kpi">
+                    <div class="kpi-label">Средняя оценка</div>
+                    <div class="kpi-value" id="kpi-score">0.0</div>
+                    <div class="kpi-sub">из 100</div>
+                </article>
+                <article class="card kpi">
+                    <div class="kpi-label">Успешность</div>
+                    <div class="kpi-value" id="kpi-success">0.0%</div>
+                    <div class="kpi-sub">проверок</div>
+                </article>
+            </div>
+        </section>
+
+        <section>
+            <div class="section-head">
+                <h2>Реальное время</h2>
+                <span class="range-label">последние 60 секунд</span>
+            </div>
+            <div class="realtime-grid">
+                <article class="card rt">
+                    <div class="kpi-label">Запросы</div>
+                    <div class="rt-value" id="rt-requests">0</div>
+                </article>
+                <article class="card rt">
+                    <div class="kpi-label">Выдано капч</div>
+                    <div class="rt-value" id="rt-challenges">0</div>
+                </article>
+                <article class="card rt">
+                    <div class="kpi-label">Успешно</div>
+                    <div class="rt-value green" id="rt-verified">0</div>
+                </article>
+                <article class="card rt">
+                    <div class="kpi-label">Отклонено</div>
+                    <div class="rt-value red" id="rt-failed">0</div>
+                </article>
+                <article class="card rt">
+                    <div class="kpi-label">Успешность</div>
+                    <div class="rt-value" id="rt-success">0.0%</div>
+                </article>
+                <article class="card rt">
+                    <div class="kpi-label">Средняя оценка</div>
+                    <div class="rt-value" id="rt-score">0.0</div>
+                </article>
+            </div>
+            <div class="active-strip">
+                <div class="active-item">Сессии капчи: <strong id="active-sessions">0</strong></div>
+                <div class="active-item">Подтверждено: <strong id="active-verified">0</strong></div>
+                <div class="active-item">IP в поведении: <strong id="active-behavior">0</strong></div>
+                <div class="active-item">Записи rate limit: <strong id="active-limits">0</strong></div>
+                <div class="active-item">Админ-сессии: <strong id="active-admin">0</strong></div>
+                <div class="active-item">Аптайм: <strong id="active-uptime">0 м</strong></div>
+            </div>
+        </section>
+
+        <section class="card chart-card">
+            <div class="chart-head">
+                <h2>Активность по дням</h2>
+                <div class="legend">
+                    <span><i style="background:#64748b"></i>Запросы</span>
+                    <span><i style="background:#3b82f6"></i>Капчи</span>
+                    <span><i style="background:#22c55e"></i>Успешно</span>
+                    <span><i style="background:#ef4444"></i>Отклонено</span>
+                </div>
+            </div>
+            <div class="chart-wrap">
+                <canvas id="chart-activity"></canvas>
+            </div>
+        </section>
+
+        <section class="card chart-card">
+            <div class="chart-head">
+                <h2>Последний час</h2>
+                <div class="legend">
+                    <span><i style="background:#3b82f6"></i>Запросы</span>
+                    <span><i style="background:#3b82f6;opacity:0.55"></i>Капчи</span>
+                    <span><i style="background:#22c55e"></i>Успешно</span>
+                    <span><i style="background:#ef4444"></i>Отклонено</span>
+                </div>
+            </div>
+            <div class="chart-wrap chart-wrap-sm">
+                <canvas id="chart-minutes"></canvas>
+            </div>
+        </section>
+
+        <div class="two-col">
+            <section class="card">
+                <h2>Распределение оценок</h2>
+                <div class="score-list" id="score-list"></div>
+            </section>
+            <section class="card">
+                <h2>Причины отказов</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Причина</th>
+                                <th class="num">Кол-во</th>
+                                <th class="num">Доля</th>
+                            </tr>
+                        </thead>
+                        <tbody id="codes"></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <div class="two-col">
+            <section class="card">
+                <h2>Активные IP за период</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>IP</th>
+                                <th class="num">События</th>
+                            </tr>
+                        </thead>
+                        <tbody id="top-ips"></tbody>
+                    </table>
+                </div>
+            </section>
+            <section class="card">
+                <h2>Последние события</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Время</th>
+                                <th>Событие</th>
+                                <th>IP</th>
+                                <th>Детали</th>
+                            </tr>
+                        </thead>
+                        <tbody id="recent-events"></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <section class="card">
+            <h2>Состояние сервиса</h2>
+            <div class="system-grid">
+                <div class="system-item">
+                    <div class="system-label">Версия</div>
+                    <div class="system-value" id="system-version">-</div>
+                </div>
+                <div class="system-item">
+                    <div class="system-label">Аптайм</div>
+                    <div class="system-value" id="system-uptime">-</div>
+                </div>
+                <div class="system-item">
+                    <div class="system-label">Запуск</div>
+                    <div class="system-value" id="system-started">-</div>
+                </div>
+                <div class="system-item">
+                    <div class="system-label">Обновлено</div>
+                    <div class="system-value" id="system-updated">-</div>
+                </div>
+                <div class="system-item">
+                    <div class="system-label">Период</div>
+                    <div class="system-value" id="system-range">-</div>
+                </div>
+                <div class="system-item">
+                    <div class="system-label">Уникальные IP</div>
+                    <div class="system-value" id="system-ips">0</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div class="footer">
+        <span>Автообновление каждые 5 секунд</span>
+        <span id="footer-updated">-</span>
+    </div>
+
+    <script>
+        var state = { days: 7, data: null, loading: false };
+        var numberFormat = new Intl.NumberFormat("ru-RU");
+        var decimalFormat = new Intl.NumberFormat("ru-RU", {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1
+        });
+
+        var codeLabels = {
+            incorrect_answer: "Неверный ответ",
+            pow_required: "Нет PoW",
+            invalid_pow: "Неверный PoW",
+            too_many_attempts: "Много попыток",
+            token_expired: "Токен истёк",
+            invalid_signature: "Неверная подпись",
+            suspicious_behavior: "Подозрительное поведение",
+            rate_limited: "Лимит запросов",
+            bad_request: "Некорректный запрос",
+            missing_token: "Нет токена",
+            missing_token_or_answer: "Нет токена или ответа",
+            invalid_events: "Некорректные события",
+            events_overflow: "Переполнение событий",
+            invalid_token: "Неверный токен",
+            unknown: "Неизвестно"
+        };
+
+        var eventLabels = {
+            challenge: "Капча выдана",
+            challenge_rate_limited: "Лимит выдачи",
+            challenge_failed: "Ошибка выдачи",
+            verify_success: "Проверка успешна",
+            verify_failed: "Проверка отклонена",
+            verify_rate_limited: "Лимит проверок",
+            suspicious: "Подозрительное поведение",
+            bad_request: "Некорректный запрос",
+            validate: "Токен проверен",
+            validate_failed: "Токен не прошёл",
+            invalidate: "Токен отозван",
+            admin_login_success: "Вход в панель",
+            admin_login_failed: "Неудачный вход",
+            admin_login_rate_limited: "Блокировка входа"
+        };
+
+        function el(tag, className, text) {
+            var node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined) node.textContent = text;
+            return node;
+        }
+
+        function asArray(value) {
+            return Array.isArray(value) ? value : [];
+        }
+
+        function setText(id, value) {
+            var node = document.getElementById(id);
+            if (node) node.textContent = value;
+        }
+
+        function num(value) {
+            return numberFormat.format(Number(value) || 0);
+        }
+
+        function dec(value) {
+            return decimalFormat.format(Number(value) || 0);
+        }
+
+        function pct(value) {
+            return dec(value) + "%";
+        }
+
+        function pad(value) {
+            return value < 10 ? "0" + value : String(value);
+        }
+
+        function timeLabel(timestamp) {
+            var date = new Date(timestamp * 1000);
+            return pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":" + pad(date.getSeconds());
+        }
+
+        function dateTimeLabel(timestamp) {
+            var date = new Date(timestamp * 1000);
+            return pad(date.getDate()) + "." + pad(date.getMonth() + 1) + " " +
+                pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":" + pad(date.getSeconds());
+        }
+
+        function shortDate(value) {
+            var parts = String(value).split("-");
+            if (parts.length !== 3) return value;
+            return parts[2] + "." + parts[1];
+        }
+
+        function fullDate(timestamp) {
+            var date = new Date(timestamp * 1000);
+            return pad(date.getDate()) + "." + pad(date.getMonth() + 1) + "." + date.getFullYear() +
+                " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+        }
+
+        function formatDuration(seconds) {
+            seconds = Math.max(0, Math.floor(Number(seconds) || 0));
+            var days = Math.floor(seconds / 86400);
+            var hours = Math.floor((seconds % 86400) / 3600);
+            var minutes = Math.floor((seconds % 3600) / 60);
+            if (days > 0) return days + " д " + hours + " ч";
+            if (hours > 0) return hours + " ч " + minutes + " м";
+            return minutes + " м";
+        }
+
+        function rangeTitle(days) {
+            return "за " + days + " дней";
+        }
+
+        function updateRangeLabel() {
+            setText("range-label", rangeTitle(state.days));
+            setText("system-range", state.days + " дней");
+        }
+
+        function codeLabel(code) {
+            return codeLabels[code] || code || "-";
+        }
+
+        function renderScores(scores) {
+            var list = document.getElementById("score-list");
+            list.textContent = "";
+            var total = 0;
+            var max = 1;
+            scores.forEach(function (item) {
+                total += Number(item.count) || 0;
+                max = Math.max(max, Number(item.count) || 0);
+            });
+            scores.forEach(function (item) {
+                var count = Number(item.count) || 0;
+                var row = el("div", "score-row");
+                row.appendChild(el("div", "", item.label));
+                var track = el("div", "score-track");
+                var fill = el("div", "score-fill");
+                fill.style.width = Math.round((count / max) * 100) + "%";
+                track.appendChild(fill);
+                row.appendChild(track);
+                var share = total > 0 ? Math.round((count / total) * 1000) / 10 : 0;
+                row.appendChild(el("div", "score-value", num(count) + " / " + share + "%"));
+                list.appendChild(row);
+            });
+        }
+
+        function renderCodes(codes) {
+            var body = document.getElementById("codes");
+            body.textContent = "";
+            if (!codes || codes.length === 0) {
+                var emptyRow = el("tr");
+                var emptyCell = el("td", "empty", "Нет данных");
+                emptyCell.colSpan = 3;
+                emptyRow.appendChild(emptyCell);
+                body.appendChild(emptyRow);
+                return;
+            }
+            var total = 0;
+            codes.forEach(function (item) { total += Number(item.count) || 0; });
+            codes.forEach(function (item) {
+                var row = el("tr");
+                row.appendChild(el("td", "", codeLabel(item.code)));
+                row.appendChild(el("td", "num", num(item.count)));
+                var share = total > 0 ? Math.round((item.count / total) * 1000) / 10 : 0;
+                row.appendChild(el("td", "num muted", share + "%"));
+                body.appendChild(row);
+            });
+        }
+
+        function renderIps(ips) {
+            var body = document.getElementById("top-ips");
+            body.textContent = "";
+            if (!ips || ips.length === 0) {
+                var emptyRow = el("tr");
+                var emptyCell = el("td", "empty", "Нет данных");
+                emptyCell.colSpan = 2;
+                emptyRow.appendChild(emptyCell);
+                body.appendChild(emptyRow);
+                return;
+            }
+            ips.forEach(function (item) {
+                var row = el("tr");
+                row.appendChild(el("td", "mono", item.ip));
+                row.appendChild(el("td", "num", num(item.count)));
+                body.appendChild(row);
+            });
+        }
+
+        function renderEvents(events) {
+            var body = document.getElementById("recent-events");
+            body.textContent = "";
+            if (!events || events.length === 0) {
+                var emptyRow = el("tr");
+                var emptyCell = el("td", "empty", "Нет данных");
+                emptyCell.colSpan = 4;
+                emptyRow.appendChild(emptyCell);
+                body.appendChild(emptyRow);
+                return;
+            }
+            var list = events.slice().reverse();
+            list.forEach(function (item) {
+                var row = el("tr");
+                row.appendChild(el("td", "muted", dateTimeLabel(item.ts)));
+
+                var eventCell = el("td");
+                var badge = el("span", "badge", eventLabels[item.event] || item.event);
+                if (item.event === "verify_success" || item.event === "validate" || item.event === "admin_login_success") {
+                    badge.className = "badge green";
+                } else if (item.event === "verify_failed" || item.event === "suspicious" || item.event === "admin_login_failed") {
+                    badge.className = "badge red";
+                } else if (item.event === "challenge" || item.event === "verify_rate_limited" || item.event === "challenge_rate_limited") {
+                    badge.className = "badge amber";
+                }
+                eventCell.appendChild(badge);
+                row.appendChild(eventCell);
+
+                row.appendChild(el("td", "mono", item.ip || "-"));
+
+                var details = [];
+                if (item.score !== undefined && item.score !== null) details.push("оценка " + item.score);
+                if (item.code) details.push(codeLabel(item.code));
+                if (item.reason) details.push(item.reason);
+                row.appendChild(el("td", "muted", details.length ? details.join(", ") : "-"));
+                body.appendChild(row);
+            });
+        }
+
+        function niceMax(value) {
+            if (!value || value <= 0) return 1;
+            var power = Math.pow(10, Math.floor(Math.log10(value)));
+            var normalized = value / power;
+            var step = 1;
+            if (normalized > 5) step = 10;
+            else if (normalized > 2) step = 5;
+            else if (normalized > 1) step = 2;
+            return step * power;
+        }
+
+        function fitCanvas(canvas) {
+            var rect = canvas.getBoundingClientRect();
+            var dpr = window.devicePixelRatio || 1;
+            var width = Math.max(1, rect.width);
+            var height = Math.max(1, rect.height);
+            var pixelWidth = Math.round(width * dpr);
+            var pixelHeight = Math.round(height * dpr);
+            if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+                canvas.width = pixelWidth;
+                canvas.height = pixelHeight;
+            }
+            var ctx = canvas.getContext("2d");
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, width, height);
+            return { ctx: ctx, width: width, height: height };
+        }
+
+        function drawGrid(ctx, area, max, ticks) {
+            ctx.save();
+            ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+            ctx.fillStyle = "#8ea1bd";
+            ctx.font = "11px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Arial, sans-serif";
+            ctx.lineWidth = 1;
+            for (var i = 0; i <= ticks; i++) {
+                var value = max * i / ticks;
+                var y = area.top + area.height - (value / max) * area.height;
+                ctx.beginPath();
+                ctx.moveTo(area.left, y);
+                ctx.lineTo(area.left + area.width, y);
+                ctx.stroke();
+                ctx.textAlign = "right";
+                ctx.textBaseline = "middle";
+                ctx.fillText(num(Math.round(value)), area.left - 8, y);
+            }
+            ctx.restore();
+        }
+
+        function drawNoData(ctx, area) {
+            ctx.save();
+            ctx.fillStyle = "#6f819d";
+            ctx.font = "13px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Arial, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("Нет данных за выбранный период", area.left + area.width / 2, area.top + area.height / 2);
+            ctx.restore();
+        }
+
+        function drawActivity(history) {
+            var canvas = document.getElementById("chart-activity");
+            var fit = fitCanvas(canvas);
+            var ctx = fit.ctx;
+            var area = { left: 48, top: 14, width: fit.width - 60, height: fit.height - 42 };
+            if (area.width <= 0 || area.height <= 0) return;
+
+            var series = [
+                { key: "requests", color: "#64748b" },
+                { key: "challenges", color: "#3b82f6" },
+                { key: "verified", color: "#22c55e" },
+                { key: "failed", color: "#ef4444" }
+            ];
+
+            var max = 1;
+            var hasData = false;
+            history.forEach(function (item) {
+                series.forEach(function (entry) {
+                    var value = Number(item[entry.key]) || 0;
+                    if (value > 0) hasData = true;
+                    if (value > max) max = value;
+                });
+            });
+            max = niceMax(max);
+            drawGrid(ctx, area, max, 4);
+
+            if (!hasData) {
+                drawNoData(ctx, area);
+                return;
+            }
+
+            var count = history.length;
+            var groupWidth = area.width / count;
+            var innerWidth = Math.max(2, groupWidth - Math.min(6, groupWidth * 0.2));
+            var slotWidth = innerWidth / series.length;
+
+            ctx.save();
+            history.forEach(function (item, index) {
+                var start = area.left + index * groupWidth + (groupWidth - innerWidth) / 2;
+                series.forEach(function (entry, seriesIndex) {
+                    var value = Number(item[entry.key]) || 0;
+                    var height = (value / max) * area.height;
+                    var x = start + seriesIndex * slotWidth;
+                    var width = Math.max(1, slotWidth * 0.74);
+                    ctx.fillStyle = entry.color;
+                    ctx.fillRect(x, area.top + area.height - height, width, height);
+                });
+            });
+            ctx.restore();
+
+            var step = count <= 7 ? 1 : (count <= 14 ? 2 : 5);
+            ctx.save();
+            ctx.fillStyle = "#8ea1bd";
+            ctx.font = "10px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Arial, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            history.forEach(function (item, index) {
+                if (index % step !== 0 && index !== count - 1) return;
+                var x = area.left + index * groupWidth + groupWidth / 2;
+                ctx.fillText(shortDate(item.date), x, area.top + area.height + 9);
+            });
+            ctx.restore();
+        }
+
+        function drawLine(ctx, points, color, width, fillColor) {
+            if (points.length === 0) return;
+            if (fillColor) {
+                ctx.beginPath();
+                ctx.moveTo(points[0].x, points[0].y);
+                for (var i = 1; i < points.length; i++) {
+                    ctx.lineTo(points[i].x, points[i].y);
+                }
+                var baseline = points[0].base;
+                ctx.lineTo(points[points.length - 1].x, baseline);
+                ctx.lineTo(points[0].x, baseline);
+                ctx.closePath();
+                ctx.fillStyle = fillColor;
+                ctx.fill();
+            }
+            ctx.beginPath();
+            ctx.moveTo(points[0].x, points[0].y);
+            for (var j = 1; j < points.length; j++) {
+                ctx.lineTo(points[j].x, points[j].y);
+            }
+            ctx.strokeStyle = color;
+            ctx.lineWidth = width;
+            ctx.lineJoin = "round";
+            ctx.lineCap = "round";
+            ctx.stroke();
+        }
+
+        function drawMinutes(minutes) {
+            var canvas = document.getElementById("chart-minutes");
+            var fit = fitCanvas(canvas);
+            var ctx = fit.ctx;
+            var area = { left: 48, top: 12, width: fit.width - 60, height: fit.height - 40 };
+            if (area.width <= 0 || area.height <= 0) return;
+
+            var series = [
+                { key: "requests", color: "#3b82f6", fill: "rgba(59, 130, 246, 0.16)", width: 2 },
+                { key: "challenges", color: "rgba(59, 130, 246, 0.55)", fill: null, width: 1.4 },
+                { key: "verified", color: "#22c55e", fill: null, width: 1.6 },
+                { key: "failed", color: "#ef4444", fill: null, width: 1.6 }
+            ];
+
+            var max = 1;
+            var hasData = false;
+            minutes.forEach(function (item) {
+                series.forEach(function (entry) {
+                    var value = Number(item[entry.key]) || 0;
+                    if (value > 0) hasData = true;
+                    if (value > max) max = value;
+                });
+            });
+            max = niceMax(max);
+            drawGrid(ctx, area, max, 3);
+
+            if (!hasData) {
+                drawNoData(ctx, area);
+                return;
+            }
+
+            var count = minutes.length;
+            var baseline = area.top + area.height;
+            series.forEach(function (entry) {
+                var points = [];
+                minutes.forEach(function (item, index) {
+                    var x = area.left + (count <= 1 ? area.width / 2 : index * area.width / (count - 1));
+                    var value = Number(item[entry.key]) || 0;
+                    var y = baseline - (value / max) * area.height;
+                    points.push({ x: x, y: y, base: baseline });
+                });
+                drawLine(ctx, points, entry.color, entry.width, entry.fill);
+            });
+
+            ctx.save();
+            ctx.fillStyle = "#8ea1bd";
+            ctx.font = "10px -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Arial, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            var ticks = 4;
+            for (var i = 0; i <= ticks; i++) {
+                var index = Math.round(i * (count - 1) / ticks);
+                var item = minutes[index];
+                if (!item) continue;
+                var x = area.left + (count <= 1 ? area.width / 2 : index * area.width / (count - 1));
+                var date = new Date(item.ts * 1000);
+                ctx.fillText(pad(date.getHours()) + ":" + pad(date.getMinutes()), x, baseline + 9);
+            }
+            ctx.restore();
+        }
+
+        function render(data) {
+            state.data = data;
+            var summary = data.summary || {};
+            var realtime = data.realtime || {};
+            var active = data.active || {};
+
+            setText("kpi-requests", num(summary.requests));
+            setText("kpi-challenges", num(summary.challenges));
+            setText("kpi-verified", num(summary.verified));
+            setText("kpi-failed", num(summary.failed));
+            setText("kpi-suspicious", num(summary.suspicious));
+            setText("kpi-ratelimited", num(summary.rate_limited));
+            setText("kpi-score", dec(summary.avg_score));
+            setText("kpi-success", pct(summary.success_rate));
+
+            setText("rt-requests", num(realtime.requests));
+            setText("rt-challenges", num(realtime.challenges));
+            setText("rt-verified", num(realtime.verified));
+            setText("rt-failed", num(realtime.failed));
+            setText("rt-score", dec(realtime.avg_score));
+            setText("rt-success", pct(realtime.success_rate));
+
+            setText("active-sessions", num(active.sessions));
+            setText("active-verified", num(active.verified_sessions));
+            setText("active-behavior", num(active.behavior_ips));
+            setText("active-limits", num(active.rate_limit_entries));
+            setText("active-admin", num(active.admin_sessions));
+            setText("active-uptime", formatDuration(data.uptime_seconds));
+
+            setText("system-version", data.version || "-");
+            setText("system-uptime", formatDuration(data.uptime_seconds));
+            setText("system-started", fullDate(data.started_at));
+            setText("system-updated", timeLabel(data.generated_at));
+            setText("system-range", (data.range_days || state.days) + " дней");
+            setText("system-ips", num(summary.unique_ips));
+            setText("footer-updated", "Обновлено " + timeLabel(data.generated_at));
+
+            renderScores(asArray(data.scores));
+            renderCodes(asArray(data.codes));
+            renderIps(asArray(data.top_ips));
+            renderEvents(asArray(data.recent));
+            drawActivity(asArray(data.history));
+            drawMinutes(asArray(data.minutes));
+        }
+
+        function setLive(ok) {
+            var live = document.getElementById("live");
+            live.classList.remove("ok", "error");
+            live.classList.add(ok ? "ok" : "error");
+        }
+
+        async function loadStats() {
+            if (state.loading) return;
+            state.loading = true;
+            try {
+                var response = await fetch("/api/admin/stats?days=" + state.days, { cache: "no-store" });
+                if (response.status === 401) {
+                    window.location.href = "/admin/login";
+                    return;
+                }
+                if (!response.ok) throw new Error("HTTP " + response.status);
+                var data = await response.json();
+                render(data);
+                setLive(true);
+                setText("live-text", "Обновлено " + timeLabel(data.generated_at));
+                document.getElementById("error").hidden = true;
+            } catch (error) {
+                setLive(false);
+                setText("live-text", "Нет соединения");
+                var banner = document.getElementById("error");
+                banner.hidden = false;
+                banner.textContent = "Не удалось получить статистику. Повторная попытка через 5 секунд.";
+            } finally {
+                state.loading = false;
+            }
+        }
+
+        document.getElementById("range").addEventListener("click", function (event) {
+            var button = event.target.closest("button[data-days]");
+            if (!button) return;
+            state.days = Number(button.getAttribute("data-days")) || 7;
+            var buttons = this.querySelectorAll("button[data-days]");
+            for (var i = 0; i < buttons.length; i++) {
+                buttons[i].classList.toggle("active", buttons[i] === button);
+            }
+            updateRangeLabel();
+            loadStats();
+        });
+
+        var resizeTimer = null;
+        window.addEventListener("resize", function () {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function () {
+                if (!state.data) return;
+                drawActivity(asArray(state.data.history));
+                drawMinutes(asArray(state.data.minutes));
+            }, 150);
+        });
+
+        updateRangeLabel();
+        loadStats();
+        setInterval(loadStats, 5000);
+    </script>
+</body>
+</html>

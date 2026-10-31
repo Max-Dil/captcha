@@ -40,6 +40,6 @@ function luhtp:close()
     self.logs:close()
 end
 
-logs:write("info", string.format("luhtp v%s", luhtp.__VERSION))
+logs:info_event("luhtp.started", { version = luhtp.__VERSION })
 
 return luhtp

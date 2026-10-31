@@ -30,8 +30,10 @@ local function next(stack, index, req, res)
     end
     local success, result = pcall(middleware_fn, req, res, next_wrapper)
     if not success then
-        logs:write("error",
-            string.format("Middleware error: %s", tostring(result)))
+        logs:error_event("middleware.error", {
+            index = index,
+            error = result
+        })
         return false
     end
     return true

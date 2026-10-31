@@ -4,6 +4,8 @@ local logs = require("luhtp.logs")
 local load_env = require("lib.env")
 local captcha_lib = require("lib.captcha")
 local behavior_lib = require("lib.behavior")
+local metrics_lib = require("lib.metrics")
+local dashboard_lib = require("lib.dashboard")
 
 do
     local f = io.open(".env", "r")
@@ -18,7 +20,10 @@ if captcha_secret == "" then
     captcha_secret = nil
 end
 if captcha_secret and #captcha_secret < 16 then
-    logs:warn("CAPTCHA_SECRET too short (min 16 chars), falling back to generated secret")
+    logs:warn_event("captcha.secret.fallback", {
+        reason = "too_short",
+        min_length = 16
+    })
     captcha_secret = nil
 end
 
@@ -27,30 +32,53 @@ local captcha = captcha_lib:new({
     secret = captcha_secret
 })
 
-logs:info(string.format("captcha secret source=%s", captcha_secret and "env" or "generated"))
+logs:info_event("captcha.secret.source", {
+    source = captcha_secret and "env" or "generated"
+})
 
 local behavior = behavior_lib:new({
     pass_score = 60,
     min_solve_time = 1.2
 })
 
-logs:info(string.format(
-    "captcha config text_length=%d challenge_ttl=%d token_ttl=%d max_attempts=%d pow_difficulty=%d challenge_rate_limit=%d verify_rate_limit=%d rate_window=%d",
-    captcha.config.text_length,
-    captcha.config.challenge_ttl,
-    captcha.config.token_ttl,
-    captcha.config.max_attempts,
-    captcha.config.pow_difficulty,
-    captcha.config.challenge_rate_limit,
-    captcha.config.verify_rate_limit,
-    captcha.config.rate_window))
+logs:info_event("captcha.config", {
+    text_length = captcha.config.text_length,
+    challenge_ttl = captcha.config.challenge_ttl,
+    token_ttl = captcha.config.token_ttl,
+    max_attempts = captcha.config.max_attempts,
+    pow_difficulty = captcha.config.pow_difficulty,
+    challenge_rate_limit = captcha.config.challenge_rate_limit,
+    verify_rate_limit = captcha.config.verify_rate_limit,
+    rate_window = captcha.config.rate_window
+})
 
-logs:info(string.format(
-    "behavior config pass_score=%d min_solve_time=%.2f base_score=%d max_score_decay=%.2f",
-    behavior.config.pass_score,
-    behavior.config.min_solve_time,
-    behavior.config.base_score,
-    behavior.config.max_score_decay))
+logs:info_event("behavior.config", {
+    pass_score = behavior.config.pass_score,
+    min_solve_time = behavior.config.min_solve_time,
+    base_score = behavior.config.base_score,
+    max_score_decay = behavior.config.max_score_decay
+})
+
+local metrics = metrics_lib:new({
+    path = "data/metrics.json",
+    save_interval = 10
+})
+
+local admin_password = os.getenv("ADMIN_PASSWORD")
+if admin_password == "" then
+    admin_password = nil
+end
+if admin_password and #admin_password < 8 then
+    logs:warn_event("admin.password.too_short", {
+        reason = "fallback_to_disabled",
+        min_length = 8
+    })
+    admin_password = nil
+end
+
+logs:info_event("admin.config", {
+    enabled = admin_password ~= nil
+})
 
 local server = luhtp.server:new()
 
@@ -59,17 +87,6 @@ server:use(luhtp.cors({
     methods = {"GET", "POST", "OPTIONS"},
     headers = {"Content-Type", "Authorization", "X-Captcha-Token", "X-Captcha-Signature"}
 }))
-
-server:use(function(req, res, next)
-    local removed_sessions, removed_limits = captcha:cleanup()
-    local removed_history = behavior:cleanup()
-    if removed_sessions + removed_limits + removed_history > 0 then
-        logs:debug(string.format(
-            "cleanup sessions=%d rate_limits=%d ip_history=%d",
-            removed_sessions, removed_limits, removed_history))
-    end
-    next()
-end)
 
 local trusted_proxies = {}
 local trusted_proxy_count = 0
@@ -85,7 +102,10 @@ do
     end
 end
 
-logs:info(string.format("trusted proxies count=%d wildcard=%s", trusted_proxy_count, tostring(trusted_proxies["*"] == true)))
+logs:info_event("proxy.config", {
+    trusted_count = trusted_proxy_count,
+    wildcard = trusted_proxies["*"] == true
+})
 
 local function is_trusted_proxy(peer)
     if trusted_proxies["*"] then return true end
@@ -98,19 +118,52 @@ local function get_client_ip(req)
         local forwarded = req.headers["x-forwarded-for"]
         if forwarded then
             local ip = forwarded:match("^([^,]+)")
-            logs:debug(string.format("client ip resolved id=%s peer=%s forwarded=%s ip=%s",
-                req.id or "-", tostring(peer), logs:sanitize(forwarded, 200), logs:sanitize(ip, 64)))
-            return ip
+            logs:debug_event("client.ip.resolved", {
+                id = req.id,
+                peer = peer,
+                forwarded = logs:sanitize(forwarded, 200),
+                ip = logs:sanitize(ip, 64)
+            })
+            if ip and ip ~= "" then
+                return ip
+            end
         end
         local real = req.headers["x-real-ip"]
-        if real then
-            logs:debug(string.format("client ip resolved id=%s peer=%s real_ip=%s",
-                req.id or "-", tostring(peer), logs:sanitize(real, 64)))
+        if real and real ~= "" then
+            logs:debug_event("client.ip.resolved", {
+                id = req.id,
+                peer = peer,
+                real_ip = logs:sanitize(real, 64)
+            })
             return real
         end
     end
     return peer or "unknown"
 end
+
+server:use(function(req, res, next)
+    local removed_sessions, removed_limits = captcha:cleanup()
+    local removed_history = behavior:cleanup()
+    if removed_sessions + removed_limits + removed_history > 0 then
+        logs:debug_event("cleanup.completed", {
+            sessions = removed_sessions,
+            rate_limits = removed_limits,
+            ip_history = removed_history
+        })
+    end
+    next()
+end)
+
+server:use(function(req, res, next)
+    local path = req.path or ""
+    local is_admin = path == "/admin"
+        or path:sub(1, 7) == "/admin/"
+        or path:sub(1, 11) == "/api/admin/"
+    if not is_admin then
+        metrics:record("request", { ip = get_client_ip(req) })
+    end
+    next()
+end)
 
 local function token_prefix(token)
     if not token then return "-" end
@@ -149,16 +202,25 @@ server:get("/api/captcha/challenge", function(req, res)
 
     local allowed, wait = captcha:check_rate_limit(ip, "challenge", captcha.config.challenge_rate_limit)
     if not allowed then
-        logs:warn(string.format("captcha challenge rate limited id=%s ip=%s retry_after=%d",
-            req.id or "-", logs:sanitize(ip, 64), wait))
+        metrics:record("challenge_rate_limited", { ip = ip, retry_after = wait })
+        logs:warn_event("captcha.challenge.rate_limited", {
+            id = req.id,
+            ip = ip,
+            retry_after = wait
+        })
         rate_limited(res, wait)
         return
     end
 
     local token, png, expires_at, signature, pow_salt, pow_difficulty, content_type = captcha:create_challenge()
     if not token or not pow_salt or not pow_difficulty or pow_difficulty < 1 then
-        logs:error(string.format("captcha challenge creation failed id=%s ip=%s token=%s pow_salt=%s pow_difficulty=%s",
-            req.id or "-", logs:sanitize(ip, 64), token_prefix(token), tostring(pow_salt ~= nil), tostring(pow_difficulty)))
+        logs:error_event("captcha.challenge.create_failed", {
+            id = req.id,
+            ip = ip,
+            token = token_prefix(token),
+            pow_salt = pow_salt ~= nil,
+            pow_difficulty = pow_difficulty
+        })
         if token then
             captcha:invalidate_token(token)
         end
@@ -171,16 +233,31 @@ server:get("/api/captcha/challenge", function(req, res)
 
     content_type = content_type or "image/png"
     local image = "data:" .. content_type .. ";base64," .. captcha_lib.base64(png)
+    local expires_in = expires_at - os.time()
 
-    logs:info(string.format("captcha challenge created id=%s ip=%s token=%s expires_in=%d pow_difficulty=%d image_type=%s png_bytes=%d image_bytes=%d",
-        req.id or "-", logs:sanitize(ip, 64), token_prefix(token), expires_at - os.time(), pow_difficulty, content_type, #png, #image))
+    metrics:record("challenge", {
+        ip = ip,
+        pow_difficulty = pow_difficulty,
+        png_bytes = #png
+    })
+
+    logs:info_event("captcha.challenge.created", {
+        id = req.id,
+        ip = ip,
+        token = token_prefix(token),
+        expires_in = expires_in,
+        pow_difficulty = pow_difficulty,
+        image_type = content_type,
+        png_bytes = #png,
+        image_bytes = #image
+    })
 
     res:json({
         success = true,
         token = token,
         image = image,
         image_type = content_type,
-        expires_in = expires_at - os.time(),
+        expires_in = expires_in,
         signature = signature,
         pow = {
             salt = pow_salt,
@@ -195,16 +272,25 @@ server:post("/api/captcha/verify", function(req, res)
 
     local allowed, wait = captcha:check_rate_limit(ip, "verify", captcha.config.verify_rate_limit)
     if not allowed then
-        logs:warn(string.format("captcha verify rate limited id=%s ip=%s retry_after=%d",
-            req.id or "-", logs:sanitize(ip, 64), wait))
+        metrics:record("verify_rate_limited", { ip = ip, retry_after = wait })
+        logs:warn_event("captcha.verify.rate_limited", {
+            id = req.id,
+            ip = ip,
+            retry_after = wait
+        })
         rate_limited(res, wait)
         return
     end
 
     local body = req:json()
     if not body or not body.token or not body.answer then
-        logs:warn(string.format("captcha verify bad request id=%s ip=%s reason=missing_token_or_answer body_bytes=%d",
-            req.id or "-", logs:sanitize(ip, 64), req.body and #req.body or 0))
+        metrics:record("bad_request", { ip = ip, code = "missing_token_or_answer" })
+        logs:warn_event("captcha.verify.rejected", {
+            id = req.id,
+            ip = ip,
+            reason = "missing_token_or_answer",
+            body_bytes = req.body and #req.body or 0
+        })
         res:status(400):json({
             success = false,
             error = "missing token or answer",
@@ -215,8 +301,14 @@ server:post("/api/captcha/verify", function(req, res)
 
     local events = body.events
     if events ~= nil and type(events) ~= "table" then
-        logs:warn(string.format("captcha verify bad request id=%s ip=%s token=%s reason=invalid_events events_type=%s",
-            req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token), type(events)))
+        metrics:record("bad_request", { ip = ip, code = "invalid_events" })
+        logs:warn_event("captcha.verify.rejected", {
+            id = req.id,
+            ip = ip,
+            token = token_prefix(body.token),
+            reason = "invalid_events",
+            events_type = type(events)
+        })
         res:status(400):json({
             success = false,
             error = "invalid events",
@@ -229,8 +321,15 @@ server:post("/api/captcha/verify", function(req, res)
         local n_mouse = (type(events.mouse) == "table" and #events.mouse) or 0
         local n_keys = (type(events.keys) == "table" and #events.keys) or 0
         if n_mouse > 1000 or n_keys > 100 then
-            logs:warn(string.format("captcha verify events overflow id=%s ip=%s token=%s mouse=%d keys=%d",
-                req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token), n_mouse, n_keys))
+            metrics:record("bad_request", { ip = ip, code = "events_overflow" })
+            logs:warn_event("captcha.verify.rejected", {
+                id = req.id,
+                ip = ip,
+                token = token_prefix(body.token),
+                reason = "events_overflow",
+                mouse = n_mouse,
+                keys = n_keys
+            })
             res:status(400):json({
                 success = false,
                 error = "events overflow",
@@ -258,8 +357,14 @@ server:post("/api/captcha/verify", function(req, res)
             code = "invalid_signature"
         end
 
-        logs:warn(string.format("captcha verify failed id=%s ip=%s token=%s code=%s error=%s",
-            req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token), code, tostring(err)))
+        metrics:record("verify_failed", { ip = ip, code = code })
+        logs:warn_event("captcha.verify.failed", {
+            id = req.id,
+            ip = ip,
+            token = token_prefix(body.token),
+            code = code,
+            error = err
+        })
 
         res:status(400):json({
             success = false,
@@ -271,14 +376,30 @@ server:post("/api/captcha/verify", function(req, res)
 
     local analysis = behavior:evaluate(ip, events)
 
-    logs:debug(string.format("behavior evaluated id=%s ip=%s token=%s score=%d trusted=%s ip_trusted=%s details=%s",
-        req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token), analysis.score,
-        tostring(analysis.trusted), tostring(analysis.ip_trusted), details_json(analysis.details)))
+    logs:debug_event("behavior.evaluated", {
+        id = req.id,
+        ip = ip,
+        token = token_prefix(body.token),
+        score = analysis.score,
+        trusted = analysis.trusted,
+        ip_trusted = analysis.ip_trusted,
+        details = details_json(analysis.details)
+    })
 
     if not analysis.trusted then
         captcha:invalidate_token(body.token)
-        logs:warn(string.format("captcha suspicious behavior id=%s ip=%s token=%s score=%d details=%s",
-            req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token), analysis.score, details_json(analysis.details)))
+        metrics:record("suspicious", {
+            ip = ip,
+            score = analysis.score,
+            code = "suspicious_behavior"
+        })
+        logs:warn_event("captcha.verify.suspicious", {
+            id = req.id,
+            ip = ip,
+            token = token_prefix(body.token),
+            score = analysis.score,
+            details = details_json(analysis.details)
+        })
         res:status(403):json({
             success = false,
             error = "suspicious behavior",
@@ -288,8 +409,14 @@ server:post("/api/captcha/verify", function(req, res)
         return
     end
 
-    logs:info(string.format("captcha verified id=%s ip=%s token=%s score=%d",
-        req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token), analysis.score))
+    metrics:record("verify_success", { ip = ip, score = analysis.score })
+
+    logs:info_event("captcha.verify.succeeded", {
+        id = req.id,
+        ip = ip,
+        token = token_prefix(body.token),
+        score = analysis.score
+    })
 
     res:json({
         success = true,
@@ -304,8 +431,13 @@ server:post("/api/captcha/validate", function(req, res)
 
     local body = req:json()
     if not body or not body.token then
-        logs:warn(string.format("captcha validate bad request id=%s ip=%s reason=missing_token body_bytes=%d",
-            req.id or "-", logs:sanitize(ip, 64), req.body and #req.body or 0))
+        metrics:record("bad_request", { ip = ip, code = "missing_token" })
+        logs:warn_event("captcha.validate.rejected", {
+            id = req.id,
+            ip = ip,
+            reason = "missing_token",
+            body_bytes = req.body and #req.body or 0
+        })
         res:status(400):json({
             success = false,
             error = "missing token"
@@ -316,8 +448,13 @@ server:post("/api/captcha/validate", function(req, res)
     local valid, signature = captcha:validate_token(body.token, body.signature)
 
     if not valid then
-        logs:warn(string.format("captcha validate failed id=%s ip=%s token=%s error=%s",
-            req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token), tostring(signature)))
+        metrics:record("validate_failed", { ip = ip, code = signature or "invalid_token" })
+        logs:warn_event("captcha.validate.failed", {
+            id = req.id,
+            ip = ip,
+            token = token_prefix(body.token),
+            error = signature
+        })
         res:status(400):json({
             success = false,
             error = signature or "invalid token"
@@ -325,8 +462,13 @@ server:post("/api/captcha/validate", function(req, res)
         return
     end
 
-    logs:info(string.format("captcha validated id=%s ip=%s token=%s",
-        req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token)))
+    metrics:record("validate", { ip = ip })
+
+    logs:info_event("captcha.validate.succeeded", {
+        id = req.id,
+        ip = ip,
+        token = token_prefix(body.token)
+    })
 
     res:json({
         success = true,
@@ -340,8 +482,13 @@ server:post("/api/captcha/invalidate", function(req, res)
 
     local body = req:json()
     if not body or not body.token then
-        logs:warn(string.format("captcha invalidate bad request id=%s ip=%s reason=missing_token body_bytes=%d",
-            req.id or "-", logs:sanitize(ip, 64), req.body and #req.body or 0))
+        metrics:record("bad_request", { ip = ip, code = "missing_token" })
+        logs:warn_event("captcha.invalidate.rejected", {
+            id = req.id,
+            ip = ip,
+            reason = "missing_token",
+            body_bytes = req.body and #req.body or 0
+        })
         res:status(400):json({
             success = false,
             error = "missing token"
@@ -352,11 +499,17 @@ server:post("/api/captcha/invalidate", function(req, res)
     local removed = captcha:invalidate_token(body.token)
 
     if removed then
-        logs:info(string.format("captcha invalidated id=%s ip=%s token=%s",
-            req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token)))
+        logs:info_event("captcha.invalidate.succeeded", {
+            id = req.id,
+            ip = ip,
+            token = token_prefix(body.token)
+        })
     else
-        logs:debug(string.format("captcha invalidate unknown token id=%s ip=%s token=%s",
-            req.id or "-", logs:sanitize(ip, 64), token_prefix(body.token)))
+        logs:debug_event("captcha.invalidate.unknown_token", {
+            id = req.id,
+            ip = ip,
+            token = token_prefix(body.token)
+        })
     end
 
     res:json({
@@ -366,8 +519,10 @@ server:post("/api/captcha/invalidate", function(req, res)
 end)
 
 server:get("/api/health", function(req, res)
-    logs:debug(string.format("health check id=%s ip=%s",
-        req.id or "-", logs:sanitize(get_client_ip(req), 64)))
+    logs:debug_event("health.check", {
+        id = req.id,
+        ip = get_client_ip(req)
+    })
     res:json({
         success = true,
         status = "healthy",
@@ -375,24 +530,38 @@ server:get("/api/health", function(req, res)
     })
 end)
 
+local dashboard = dashboard_lib:new({
+    password = admin_password,
+    metrics = metrics,
+    captcha = captcha,
+    behavior = behavior,
+    get_ip = get_client_ip,
+    version = luhtp.__VERSION
+})
+dashboard:register(server)
+
 local shutdown = function(success, err)
     if success then
-        logs:info("server shutdown requested")
+        logs:info_event("server.shutdown.requested")
         print("Server shutdown")
+        metrics:save()
         server:close()
         logs:flush()
         luhtp:close()
         os.exit()
     else
-        logs:error(string.format("server shutdown error: %s", tostring(err)))
+        logs:error_event("server.shutdown.failed", { error = tostring(err) })
         print("Server shutdown error", err)
     end
 end
 
 local function signal_handler(name)
     return function(success, err)
-        logs:info(string.format("signal received name=%s success=%s error=%s",
-            name, tostring(success), tostring(err)))
+        logs:info_event("signal.received", {
+            name = name,
+            success = success,
+            error = err
+        })
         shutdown(success, err)
     end
 end

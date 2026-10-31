@@ -231,6 +231,25 @@ end)
 server:listen("127.0.0.1", 8090, true)
 ```
 
+## Monitoring Dashboard
+
+The admin dashboard is available at `http://localhost:8090/admin`. Access is protected by the `ADMIN_PASSWORD` value from `.env`. The dashboard shows daily statistics for up to 30 days, real-time activity for the last 60 seconds, the last hour series, score distribution, rejection reasons, top IPs and recent events.
+
+```bash
+# .env
+ADMIN_PASSWORD=your_long_password
+```
+
+Statistics are aggregated into `data/metrics.json`. The admin API is available at `GET /api/admin/stats?days=30` and requires an authenticated admin session.
+
+## Structured Logs
+
+Log files under `logs/` are written as JSON Lines. Each entry contains `ts`, `level`, `pid` and either `event` plus structured fields or a plain `message`.
+
+```json
+{"ts":"2026-10-31T18:39:57.467Z","level":"info","pid":2537,"event":"captcha.challenge.created","ip":"127.0.0.1","pow_difficulty":18,"png_bytes":65973}
+```
+
 ## Build
 ```bash
 # Install dependencies

@@ -43,28 +43,7 @@ end
 
 local function log_request(req, res, client, started)
     local elapsed = (logs:monotonic() - started) * 1000
-    local peer = string.format("%s:%d", client.host or "unknown", client.port or 0)
     local query = redact_query(req.query_string)
-    if query ~= "" then
-        query = "?" .. query
-    end
-
-    local line = string.format(
-        'request id=%s peer=%s method=%s path="%s%s" status=%d bytes=%d body_bytes=%d duration=%.2fms ua="%s" origin="%s" referer="%s" forwarded="%s"',
-        req.id or "-",
-        peer,
-        req.method or "-",
-        logs:sanitize(req.path, 512),
-        logs:sanitize(query, 512),
-        res.status_code,
-        #(res.body or ""),
-        req.body and #req.body or 0,
-        elapsed,
-        logs:sanitize(req.headers["user-agent"], 200),
-        logs:sanitize(req.headers["origin"], 200),
-        logs:sanitize(req.headers["referer"], 200),
-        logs:sanitize(req.headers["x-forwarded-for"] or req.headers["x-real-ip"], 200)
-    )
 
     local level = "info"
     if res.status_code >= 500 then
@@ -72,17 +51,33 @@ local function log_request(req, res, client, started)
     elseif res.status_code >= 400 then
         level = "warning"
     end
-    logs:write(level, line)
+
+    logs:event(level, "http.request", {
+        id = req.id,
+        peer = string.format("%s:%d", client.host or "unknown", client.port or 0),
+        method = req.method,
+        path = logs:sanitize(req.path, 512),
+        query = logs:sanitize(query, 512),
+        status = res.status_code,
+        bytes = #(res.body or ""),
+        body_bytes = req.body and #req.body or 0,
+        duration_ms = elapsed,
+        user_agent = logs:sanitize(req.headers["user-agent"], 200),
+        origin = logs:sanitize(req.headers["origin"], 200),
+        referer = logs:sanitize(req.headers["referer"], 200),
+        forwarded = logs:sanitize(req.headers["x-forwarded-for"] or req.headers["x-real-ip"], 200)
+    })
 end
 
 local function log_request_detail(req)
-    local content_type = logs:sanitize(req.headers["content-type"], 120)
-    local content_length = logs:sanitize(req.headers["content-length"], 32)
-    local accept = logs:sanitize(req.headers["accept"], 120)
-    local connection = logs:sanitize(req.headers["connection"], 32)
-    logs:debug(string.format(
-        'request detail id=%s content_type="%s" content_length="%s" accept="%s" connection="%s" raw_bytes=%d',
-        req.id or "-", content_type, content_length, accept, connection, #(req.raw or "")))
+    logs:debug_event("http.request.detail", {
+        id = req.id,
+        content_type = logs:sanitize(req.headers["content-type"], 120),
+        content_length = logs:sanitize(req.headers["content-length"], 32),
+        accept = logs:sanitize(req.headers["accept"], 120),
+        connection = logs:sanitize(req.headers["connection"], 32),
+        raw_bytes = #(req.raw or "")
+    })
 end
 
 local _client_obj
@@ -134,11 +129,15 @@ local function __client_listen()
             end
         elseif err == "timeout" then
         elseif err == nil then
-            logs:write("info", string.format("Client %s:%d closing", obj.host, obj.port))
+            logs:info_event("http.client.closed", { host = obj.host, port = obj.port })
             obj:close()
             return
         else
-            logs:write("warning", string.format("Client %s:%d disconnect error: %s", obj.host, obj.port, err))
+            logs:warn_event("http.client.disconnect_error", {
+                host = obj.host,
+                port = obj.port,
+                error = err
+            })
             obj:close()
             return
         end
@@ -148,9 +147,13 @@ end
 function client:process(request_string)
     local req, err = request.parse(request_string, self, self.__req)
     if not req then
-        logs:write("error", string.format(
-            'Parse error peer=%s:%d raw_bytes=%d raw="%s" error=%s',
-            self.host, self.port, #request_string, logs:sanitize(request_string, 300), tostring(err)))
+        logs:error_event("http.request.parse_failed", {
+            host = self.host,
+            port = self.port,
+            raw_bytes = #request_string,
+            raw = logs:sanitize(request_string, 300),
+            error = err
+        })
         if self.__res then
             self.__res:reset():status(400):send("Bad Request"):close_connection()
             socket.write(self.__tcp, self.__res:build())
@@ -186,8 +189,13 @@ function client:process(request_string)
 
     local middleware_success = self.__server.__middleware:run(req, res)
     if not middleware_success then
-        logs:write("warning", string.format("Middleware execution failed id=%s peer=%s:%d method=%s path=%s",
-            req.id or "-", self.host, self.port, req.method, req.path))
+        logs:warn_event("http.middleware.failed", {
+            id = req.id,
+            host = self.host,
+            port = self.port,
+            method = req.method,
+            path = req.path
+        })
         res:status(500):send("Middleware Error"):close_connection()
         socket.write(self.__tcp, res:build())
         log_request(req, res, self, started)
@@ -202,8 +210,14 @@ function client:process(request_string)
             local success, err_msg = pcall(route_handler, req, res, self)
 
             if not success then
-                logs:write("error", string.format("Handler error id=%s peer=%s:%d method=%s path=%s error=%s",
-                    req.id or "-", self.host, self.port, req.method, req.path, tostring(err_msg)))
+                logs:error_event("http.handler.failed", {
+                    id = req.id,
+                    host = self.host,
+                    port = self.port,
+                    method = req.method,
+                    path = req.path,
+                    error = err_msg
+                })
                 res:reset():status(500):send("<h1>500 - Internal Server Error</h1>"):close_connection()
             end
         else
@@ -231,8 +245,7 @@ end
 function client:new(server, client_tcp)
     local host, port = socket.getpeername(client_tcp)
 
-    logs:write("info",
-        string.format("HTTP new client connected %s:%d", host, port))
+    logs:info_event("http.client.connected", { host = host, port = port })
 
     local obj = server.__client_pool:get()
     obj.host     = host
@@ -304,14 +317,22 @@ function server:listen(host, port, reuse_port)
         local tcp, err = socket.listen("tcp", host, port, reuse_port)
         if not tcp then
             local error_message = string.format("Failed TCP listen to %s:%d Error: %s", host, port, err)
-            logs:write("error", error_message)
+            logs:error_event("http.server.listen_failed", {
+                host = host,
+                port = port,
+                error = err
+            })
             error(error_message, 2)
         end
         self.__tcp = tcp
 
         do
             local listen_message = string.format("HTTP server listen to http://%s:%d", host, port)
-            logs:write("info", listen_message)
+            logs:info_event("http.server.listening", {
+                host = host,
+                port = port,
+                url = string.format("http://%s:%d", host, port)
+            })
             print(listen_message)
         end
 
@@ -344,7 +365,10 @@ function server:close()
         self.__tcp = nil
     end
 
-    logs:write("info", string.format("HTTP server %s:%d closed", self.host or "unknown", self.port or "unknown"))
+    logs:info_event("http.server.closed", {
+        host = self.host or "unknown",
+        port = self.port or "unknown"
+    })
 end
 
 return server

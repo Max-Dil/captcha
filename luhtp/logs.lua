@@ -1,6 +1,7 @@
 local lunet = require("lunet")
 local fs    = require("lunet.fs")
 local ffi   = require("ffi")
+local cjson = require("cjson")
 
 ffi.cdef[[
 typedef long luhtp_time_t;
@@ -29,23 +30,21 @@ local sizes      = {}
 local paths      = {}
 local bakpaths   = {}
 
-local MAX_LOG_SIZE  = 5 * 1024 * 1024
-local BRACKET_OPEN  = "["
-local BRACKET_CLOSE = "] "
-local NEWLINE       = "\n"
+local MAX_LOG_SIZE = 5 * 1024 * 1024
+local NEWLINE      = "\n"
 
 pcall(os.execute, "mkdir -p logs")
 
-local last_time        = 0
-local cached_timestamp = ""
+local last_second  = 0
+local cached_second = ""
 
-local function get_timestamp()
+local function now_iso()
     local sec, nsec = read_clock(CLOCK_REALTIME)
-    if sec ~= last_time then
-        last_time        = sec
-        cached_timestamp = tostring(os.date("%Y-%m-%d %H:%M:%S", sec))
+    if sec ~= last_second then
+        last_second = sec
+        cached_second = os.date("!%Y-%m-%dT%H:%M:%S", sec)
     end
-    return cached_timestamp .. string.format(".%03d", math.floor(nsec / 1000000))
+    return cached_second .. string.format(".%03dZ", math.floor(nsec / 1000000))
 end
 
 function logs:monotonic()
@@ -109,6 +108,33 @@ local function flush_task(level)
     is_writing[level] = false
 end
 
+local function enqueue(level, encoded)
+    local q = queues[level]
+    if not q then
+        init_level(level)
+        q = queues[level]
+    end
+
+    q[#q + 1] = encoded
+    q[#q + 1] = NEWLINE
+
+    if not is_writing[level] then
+        is_writing[level] = true
+        lunet.spawn(function()
+            flush_task(level)
+        end)
+    end
+end
+
+local function encode(entry, level)
+    local ok, encoded = pcall(cjson.encode, entry)
+    if ok then
+        return encoded
+    end
+    return string.format('{"ts":"%s","level":"%s","pid":%d,"message":"log encoding failed"}',
+        entry.ts or "", level, logs.pid)
+end
+
 function logs:write(level, message)
     if type(level) ~= "string" or type(message) ~= "string" then
         return nil, "arguments must be strings"
@@ -118,26 +144,39 @@ function logs:write(level, message)
         return nil, "debug disabled"
     end
 
-    local q = queues[level]
-    if not q then
-        init_level(level)
-        q = queues[level]
+    local entry = {
+        ts = now_iso(),
+        level = level,
+        pid = self.pid,
+        message = message
+    }
+
+    enqueue(level, encode(entry, level))
+    return true
+end
+
+function logs:event(level, event, fields)
+    if type(level) ~= "string" or type(event) ~= "string" then
+        return nil, "arguments must be strings"
     end
 
-    local n = #q
-    q[n + 1] = BRACKET_OPEN
-    q[n + 2] = get_timestamp()
-    q[n + 3] = BRACKET_CLOSE
-    q[n + 4] = message
-    q[n + 5] = NEWLINE
-
-    if not is_writing[level] then
-        is_writing[level] = true
-        lunet.spawn(function()
-            flush_task(level)
-        end)
+    if not self.is_debug and level == "debug" then
+        return nil, "debug disabled"
     end
 
+    local entry = {}
+    if type(fields) == "table" then
+        for key, value in pairs(fields) do
+            entry[key] = value
+        end
+    end
+
+    entry.ts = now_iso()
+    entry.level = level
+    entry.pid = self.pid
+    entry.event = event
+
+    enqueue(level, encode(entry, level))
     return true
 end
 
@@ -145,6 +184,11 @@ function logs:debug(message) return self:write("debug", message) end
 function logs:info(message)  return self:write("info", message) end
 function logs:warn(message)  return self:write("warning", message) end
 function logs:error(message) return self:write("error", message) end
+
+function logs:debug_event(event, fields) return self:event("debug", event, fields) end
+function logs:info_event(event, fields)  return self:event("info", event, fields) end
+function logs:warn_event(event, fields)  return self:event("warning", event, fields) end
+function logs:error_event(event, fields) return self:event("error", event, fields) end
 
 function logs:flush()
     local deadline = self:monotonic() + 2
