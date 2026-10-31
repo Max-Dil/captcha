@@ -1,12 +1,33 @@
 local luhtp = require("luhtp.init")
 local json = require("cjson")
 local logs = require("luhtp.logs")
+local load_env = require("lib.env")
 local captcha_lib = require("lib.captcha")
 local behavior_lib = require("lib.behavior")
 
+do
+    local f = io.open(".env", "r")
+    if f then
+        f:close()
+        load_env(".env")
+    end
+end
+
+local captcha_secret = os.getenv("CAPTCHA_SECRET")
+if captcha_secret == "" then
+    captcha_secret = nil
+end
+if captcha_secret and #captcha_secret < 16 then
+    logs:warn("CAPTCHA_SECRET too short (min 16 chars), falling back to generated secret")
+    captcha_secret = nil
+end
+
 local captcha = captcha_lib:new({
-    text_length = 6
+    text_length = 6,
+    secret = captcha_secret
 })
+
+logs:info(string.format("captcha secret source=%s", captcha_secret and "env" or "generated"))
 
 local behavior = behavior_lib:new({
     pass_score = 60,

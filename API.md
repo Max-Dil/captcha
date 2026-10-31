@@ -588,8 +588,12 @@ func checkCaptcha(token, signature string) bool {
 В `main.lua` при создании объекта:
 
 ```lua
+local load_env = require("lib.env")
+load_env(".env")
+
 local captcha = captcha_lib:new({
-    text_length = 6
+    text_length = 6,
+    secret = os.getenv("CAPTCHA_SECRET")
 })
 
 local behavior = behavior_lib:new({
@@ -625,7 +629,7 @@ config = {
 }
 ```
 
-HMAC-ключ генерируется из /dev/urandom при каждом старте сервера. После перезапуска все выданные токены становятся недействительными.
+HMAC-ключ берётся из переменной окружения `CAPTCHA_SECRET` (можно задать в `.env`, см. `.env.example`). Если переменная не задана или короче 16 символов, ключ генерируется из /dev/urandom при старте сервера. При генерации после перезапуска все выданные токены становятся недействительными.
 
 ## Коды ошибок
 

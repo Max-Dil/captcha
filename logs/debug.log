@@ -152,3 +152,12 @@
 [2026-10-31 11:43:18.698] request detail id=6993-00002b content_type="application/json" content_length="14200" accept="*/*" connection="keep-alive" raw_bytes=14840
 [2026-10-31 11:43:18.698] cleanup sessions=0 rate_limits=1 ip_history=0
 [2026-10-31 11:43:18.699] behavior evaluated id=6993-00002b ip=127.0.0.1 token=8c5fdb9312c4...... score=100 trusted=true ip_trusted=true details={"v_cv":"1.74","key_cv":"0.97","turn_ratio":"0.37","solve_time":"28387"}
+[2026-10-31 11:54:38.000] request detail id=8110-000001 content_type="" content_length="" accept="text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/s..." connection="keep-alive" raw_bytes=720
+[2026-10-31 11:54:38.087] request detail id=8110-000002 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 11:54:57.598] request detail id=8110-000003 content_type="application/json" content_length="7731" accept="*/*" connection="keep-alive" raw_bytes=8370
+[2026-10-31 11:55:13.306] request detail id=8110-000004 content_type="application/json" content_length="11196" accept="*/*" connection="keep-alive" raw_bytes=11836
+[2026-10-31 11:55:13.307] behavior evaluated id=8110-000004 ip=127.0.0.1 token=e4d260e6c48d...... score=100 trusted=true ip_trusted=true details={"v_cv":"1.30","key_cv":"1.56","turn_ratio":"0.46","solve_time":"35148"}
+[2026-10-31 11:55:14.860] request detail id=8110-000005 content_type="" content_length="" accept="text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/s..." connection="keep-alive" raw_bytes=720
+[2026-10-31 11:55:14.957] request detail id=8110-000006 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 11:55:21.790] request detail id=8110-000007 content_type="application/json" content_length="2368" accept="*/*" connection="keep-alive" raw_bytes=3007
+[2026-10-31 11:55:21.791] behavior evaluated id=8110-000007 ip=127.0.0.1 token=1d7999e4db97...... score=100 trusted=true ip_trusted=true details={"v_cv":"1.54","key_cv":"1.46","turn_ratio":"0.50","solve_time":"6763"}

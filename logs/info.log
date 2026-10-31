@@ -429,3 +429,24 @@
 [2026-10-31 11:44:53.536] signal received name=INT success=true error=nil
 [2026-10-31 11:44:53.536] server shutdown requested
 [2026-10-31 11:44:53.536] HTTP server 0.0.0.0:8090 closed
+[2026-10-31 11:54:35.338] luhtp v1.0
+[2026-10-31 11:54:35.464] captcha secret source=env
+[2026-10-31 11:54:35.464] captcha config text_length=6 challenge_ttl=300 token_ttl=300 max_attempts=3 pow_difficulty=18 challenge_rate_limit=30 verify_rate_limit=10 rate_window=60
+[2026-10-31 11:54:35.464] behavior config pass_score=60 min_solve_time=1.20 base_score=75 max_score_decay=0.50
+[2026-10-31 11:54:35.464] trusted proxies count=0 wildcard=false
+[2026-10-31 11:54:35.464] HTTP server listen to http://0.0.0.0:8090
+[2026-10-31 11:54:37.998] HTTP new client connected 127.0.0.1:50588
+[2026-10-31 11:54:38.010] HTTP new client connected 127.0.0.1:50590
+[2026-10-31 11:54:38.040] request id=8110-000001 peer=127.0.0.1:50588 method=GET path="/" status=200 bytes=22922 body_bytes=0 duration=40.60ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="" forwarded=""
+[2026-10-31 11:54:38.103] captcha challenge created id=8110-000002 ip=127.0.0.1 token=e4d260e6c48d...... expires_in=300 pow_difficulty=18 image_type=image/png png_bytes=68619 image_bytes=91514
+[2026-10-31 11:54:38.104] request id=8110-000002 peer=127.0.0.1:50588 method=GET path="/api/captcha/challenge" status=200 bytes=93457 body_bytes=0 duration=16.76ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 11:55:13.307] captcha verified id=8110-000004 ip=127.0.0.1 token=e4d260e6c48d...... score=100
+[2026-10-31 11:55:13.307] request id=8110-000004 peer=127.0.0.1:50588 method=POST path="/api/captcha/verify" status=200 bytes=143 body_bytes=11196 duration=1.65ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="http://127.0.0.1:8090" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 11:55:14.888] request id=8110-000005 peer=127.0.0.1:50588 method=GET path="/" status=200 bytes=22922 body_bytes=0 duration=28.12ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="" forwarded=""
+[2026-10-31 11:55:14.967] captcha challenge created id=8110-000006 ip=127.0.0.1 token=1d7999e4db97...... expires_in=300 pow_difficulty=18 image_type=image/png png_bytes=66338 image_bytes=88474
+[2026-10-31 11:55:14.968] request id=8110-000006 peer=127.0.0.1:50588 method=GET path="/api/captcha/challenge" status=200 bytes=90342 body_bytes=0 duration=11.10ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 11:55:21.791] captcha verified id=8110-000007 ip=127.0.0.1 token=1d7999e4db97...... score=100
+[2026-10-31 11:55:21.791] request id=8110-000007 peer=127.0.0.1:50588 method=POST path="/api/captcha/verify" status=200 bytes=143 body_bytes=2368 duration=1.05ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="http://127.0.0.1:8090" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 11:55:26.667] signal received name=INT success=true error=nil
+[2026-10-31 11:55:26.668] server shutdown requested
+[2026-10-31 11:55:26.668] HTTP server 0.0.0.0:8090 closed
