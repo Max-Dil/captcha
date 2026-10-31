@@ -105,6 +105,7 @@
         this.token = null;
         this.signature = null;
         this.image = null;
+        this.imageType = null;
         this.expiresIn = 0;
         this.shownAt = 0;
         this.active = false;
@@ -113,6 +114,7 @@
         this._powWorker = null;
         this._powTimer = null;
         this._powAbort = null;
+        this._powPromise = null;
 
         this.telemetry = {
             mouse: [],
@@ -205,6 +207,7 @@
             self.token = data.token;
             self.signature = data.signature;
             self.image = data.image;
+            self.imageType = data.image_type || 'image/png';
             self.expiresIn = data.expires_in;
             self.shownAt = self._now();
             self.pow = {
@@ -228,15 +231,23 @@
                 powDifficulty: self.pow.difficulty
             };
 
-            if (!self.pow.salt) {
-                return challengeResult;
+            if (!self.pow.salt || !self.pow.difficulty || self.pow.difficulty < 1) {
+                self.active = false;
+                var powError = new Error('pow_required');
+                powError.code = 'pow_required';
+                self._emit('error', { error: 'pow_required' });
+                throw powError;
             }
 
             self._emit('pow-start', { difficulty: self.pow.difficulty });
 
-            return self._solvePow(self.pow.salt, self.pow.difficulty, self.token).then(function(nonce) {
+            self._powPromise = self._solvePow(self.pow.salt, self.pow.difficulty, self.token).then(function(nonce) {
                 self.pow.solution = nonce;
                 self._emit('pow-done', { nonce: nonce });
+                return nonce;
+            });
+
+            return self._powPromise.then(function() {
                 return challengeResult;
             });
         }, function(err) {
@@ -247,6 +258,7 @@
     };
 
     CaptchaClient.prototype._cancelPow = function() {
+        this._powPromise = null;
         if (this._powAbort) {
             var abort = this._powAbort;
             this._powAbort = null;
@@ -382,8 +394,14 @@
         if (!this.image) {
             return false;
         }
-        container.innerHTML = this.image;
-        this._emit('rendered', { container: container });
+        var img = document.createElement('img');
+        img.src = this.image;
+        img.alt = 'captcha';
+        img.style.maxWidth = '100%';
+        img.style.borderRadius = '4px';
+        container.innerHTML = '';
+        container.appendChild(img);
+        this._emit('rendered', { container: container, image: img });
         return true;
     };
 
@@ -396,27 +414,8 @@
         'invalid signature': true
     };
 
-    CaptchaClient.prototype.verify = function(answer) {
+    CaptchaClient.prototype._verifyWithPow = function(answer) {
         var self = this;
-
-        if (!this.token || !this.signature) {
-            return Promise.reject(new Error('no active challenge'));
-        }
-        if (!answer) {
-            return Promise.reject(new Error('empty answer'));
-        }
-        if (this.pow.solution === null || this.pow.solution === undefined) {
-            var powErr = new Error('pow_required');
-            powErr.code = 'pow_required';
-            powErr.permanent = false;
-            return Promise.reject(powErr);
-        }
-        if (this.pow.token !== this.token) {
-            var staleErr = new Error('pow_required');
-            staleErr.code = 'pow_required';
-            staleErr.permanent = false;
-            return Promise.reject(staleErr);
-        }
 
         this.telemetry.meta.solve_time = this._now() - this.shownAt;
 
@@ -473,11 +472,46 @@
         });
     };
 
+    CaptchaClient.prototype.verify = function(answer) {
+        var self = this;
+
+        if (!this.token || !this.signature) {
+            return Promise.reject(new Error('no active challenge'));
+        }
+        if (!answer) {
+            return Promise.reject(new Error('empty answer'));
+        }
+
+        var ready = this.pow.solution !== null && this.pow.solution !== undefined && this.pow.token === this.token;
+        if (ready) {
+            return this._verifyWithPow(answer);
+        }
+
+        if (this._powPromise) {
+            return this._powPromise.then(function() {
+                var stillReady = self.pow.solution !== null && self.pow.solution !== undefined && self.pow.token === self.token;
+                if (!stillReady) {
+                    var powErr = new Error('pow_required');
+                    powErr.code = 'pow_required';
+                    powErr.permanent = false;
+                    throw powErr;
+                }
+                return self._verifyWithPow(answer);
+            });
+        }
+
+        var err = new Error('pow_required');
+        err.code = 'pow_required';
+        err.permanent = false;
+        return Promise.reject(err);
+    };
+
     CaptchaClient.prototype.reset = function() {
         this._cancelPow();
         this.token = null;
         this.signature = null;
         this.image = null;
+        this.imageType = null;
         this.pow = { salt: null, difficulty: 0, solution: null, token: null };
         this._resetTelemetry();
         return this.start();
@@ -494,6 +528,8 @@
         this.active = false;
         this.token = null;
         this.signature = null;
+        this.image = null;
+        this.imageType = null;
         this.pow = { salt: null, difficulty: 0, solution: null, token: null };
     };
 

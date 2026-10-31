@@ -134,10 +134,13 @@ server:get("/api/captcha/challenge", function(req, res)
         return
     end
 
-    local token, svg, expires_at, signature, pow_salt, pow_difficulty = captcha:create_challenge()
-    if not token then
-        logs:error(string.format("captcha challenge creation failed id=%s ip=%s",
-            req.id or "-", logs:sanitize(ip, 64)))
+    local token, png, expires_at, signature, pow_salt, pow_difficulty, content_type = captcha:create_challenge()
+    if not token or not pow_salt or not pow_difficulty or pow_difficulty < 1 then
+        logs:error(string.format("captcha challenge creation failed id=%s ip=%s token=%s pow_salt=%s pow_difficulty=%s",
+            req.id or "-", logs:sanitize(ip, 64), token_prefix(token), tostring(pow_salt ~= nil), tostring(pow_difficulty)))
+        if token then
+            captcha:invalidate_token(token)
+        end
         res:status(500):json({
             success = false,
             error = "failed to create challenge"
@@ -145,13 +148,17 @@ server:get("/api/captcha/challenge", function(req, res)
         return
     end
 
-    logs:info(string.format("captcha challenge created id=%s ip=%s token=%s expires_in=%d pow_difficulty=%d svg_bytes=%d",
-        req.id or "-", logs:sanitize(ip, 64), token_prefix(token), expires_at - os.time(), pow_difficulty, #svg))
+    content_type = content_type or "image/png"
+    local image = "data:" .. content_type .. ";base64," .. captcha_lib.base64(png)
+
+    logs:info(string.format("captcha challenge created id=%s ip=%s token=%s expires_in=%d pow_difficulty=%d image_type=%s png_bytes=%d image_bytes=%d",
+        req.id or "-", logs:sanitize(ip, 64), token_prefix(token), expires_at - os.time(), pow_difficulty, content_type, #png, #image))
 
     res:json({
         success = true,
         token = token,
-        image = svg,
+        image = image,
+        image_type = content_type,
         expires_in = expires_at - os.time(),
         signature = signature,
         pow = {

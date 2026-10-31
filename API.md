@@ -1,10 +1,10 @@
 # CAPTCHA System API
 
-Система капчи с REST API для интеграции в ваши проекты. Ответ капчи никогда не передаётся клиенту — он рендерится в SVG-изображение на сервере и хранится только в виде HMAC-хеша. Дополнительно сервер проводит поведенческий анализ: боты, даже решившие капчу верно, отклоняются по аномальному поведению.
+Система капчи с REST API для интеграции в ваши проекты. Ответ капчи никогда не передаётся клиенту — он рендерится в PNG-изображение на сервере и хранится только в виде HMAC-хеша. Дополнительно сервер проводит поведенческий анализ: боты, даже решившие капчу верно, отклоняются по аномальному поведению.
 
 ## Особенности
 
-- SVG-капча, генерируемая на сервере (искажения, шум, повороты символов)
+- PNG-капча, генерируемая на сервере (искажения, шум, повороты символов)
 - Proof-of-Work: каждая попытка verify требует CPU-работы — массовые атаки невыгодны
 - Поведенческий анализ: траектория мыши, динамика ввода, время решения, паттерны по IP
 - Ответ хранится только как HMAC-SHA256 хеш — утечка JSON не раскрывает ответ
@@ -33,7 +33,7 @@
 Браузер                          CAPTCHA API                Ваш бекенд
    |                                  |                          |
    |-- GET /challenge --------------->|                          |
-   |<-- token + SVG + pow + signature-|                          |
+   |<-- token + PNG (data URI) + pow + signature-|                |
    |                                  |                          |
    |-- майнинг PoW (Web Worker)       |                          |
    |                                  |                          |
@@ -60,7 +60,8 @@ GET /api/captcha/challenge
 {
   "success": true,
   "token": "9c2d177915a99399e501b4472f148856dd7...",
-  "image": "<svg xmlns=\"http://www.w3.org/2000/svg\" ...>...</svg>",
+  "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg...",
+  "image_type": "image/png",
   "expires_in": 120,
   "signature": "31f277b48a80af65369780cddd9729de...",
   "pow": {
@@ -72,7 +73,8 @@ GET /api/captcha/challenge
 ```
 
 - `token` — идентификатор сессии капчи
-- `image` — SVG-изображение с искажёнными символами (отображается в браузере)
+- `image` — PNG-изображение с искажёнными символами в формате data URI (`data:image/png;base64,...`), готово для `<img src>`
+- `image_type` — MIME-тип изображения (`image/png`)
 - `expires_in` — время жизни капчи в секундах
 - `signature` — HMAC-подпись, обязательна при verify
 - `pow` — задание proof-of-work: клиент обязан найти nonce до verify
@@ -324,7 +326,7 @@ PoW решается автоматически в Web Worker (фолбэк — 
 | `start()` | Запросить challenge. Возвращает `Promise<{image, expiresIn, token}>` |
 | `verify(answer)` | Проверить ответ с телеметрией. Возвращает `Promise<{token, accessSignature, score}>`. При ошибке rejection содержит `error`, `score` и `permanent` (нужен ли reset) |
 | `reset()` | Сбросить сессию и запросить новую капчу (аналог `start()`) |
-| `render(container)` | Вставить SVG-изображение в элемент (опционально — можно рендерить самому через `client.image`) |
+| `render(container)` | Вставить PNG-изображение в `<img>` внутри элемента (опционально — можно рендерить самому через `client.image`) |
 | `attachInput(el)` | Подключить сбор динамики ввода к своему полю |
 | `destroy()` | Снять все обработчики, освободить ресурсы |
 
@@ -349,7 +351,7 @@ const captcha = new CaptchaClient({ apiBase: 'https://captcha.example.com' });
 let solved = null;
 
 captcha.on('challenge', data => {
-    document.getElementById('captcha-box').innerHTML = data.image;
+    captcha.render(document.getElementById('captcha-box'));
 });
 
 captcha.on('success', result => {
@@ -402,8 +404,13 @@ async function completeCaptcha(containerId) {
     const res = await fetch('/api/captcha/challenge');
     const { token, image, signature } = await res.json();
 
-    // показываем SVG-картинку пользователю
-    document.getElementById(containerId).innerHTML = image;
+    // показываем PNG-картинку пользователю
+    const img = document.createElement('img');
+    img.src = image;
+    img.alt = 'captcha';
+    const container = document.getElementById(containerId);
+    container.innerHTML = '';
+    container.appendChild(img);
     challengeShownAt = performance.now();
 
     const answer = prompt('Введите символы с картинки');
@@ -644,7 +651,7 @@ HMAC-ключ генерируется из /dev/urandom при каждом с�
 
 ## Безопасность
 
-- Ответ капчи хранится на сервере только в виде HMAC-хеша — но изображение отдаётся как SVG с символами в `<text>`, поэтому текст ответа извлекается из разметки без распознавания. Для продакшена рендерьте символы в `<path>` (контуры) или растеризуйте SVG в PNG на сервере
+- Ответ капчи хранится на сервере только в виде HMAC-хеша, а изображение отдаётся растровым PNG — текст ответа отсутствует в разметке и не может быть извлечён без распознавания
 - Proof-of-Work: каждая попытка verify платная по CPU; неудача уничтожает сессию вместе с решённым PoW — массовые атаки экономически невыгодны
 - Поведенческий анализ: боты с верным ответом и решённым PoW отклоняются по аномальной телеметрии
 - Все токены подписаны HMAC-SHA256; подделка подписи уничтожает сессию

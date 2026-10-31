@@ -41,9 +41,24 @@
             display: flex;
             align-items: center;
             justify-content: center;
+            position: relative;
         }
 
-        .captcha-box svg { border-radius: 4px; max-width: 100%; }
+        .captcha-box img { border-radius: 4px; max-width: 100%; }
+
+        .pow-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(248, 249, 250, 0.92);
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #666;
+            font-size: 14px;
+            z-index: 2;
+        }
 
         .status {
             padding: 12px;
@@ -165,6 +180,7 @@
         let powDifficulty = 0;
         let retryTimer = null;
         let retryDelay = 3000;
+        let pendingVerify = false;
 
         const telemetry = {
             mouse: [],
@@ -215,9 +231,36 @@
             document.getElementById('refresh-btn').disabled = busy;
         }
 
+        function setPowLoading(loading) {
+            const box = document.getElementById('captcha-box');
+            let overlay = document.getElementById('pow-overlay');
+            if (loading) {
+                if (box.querySelector('#loading')) {
+                    return;
+                }
+                if (!overlay) {
+                    overlay = document.createElement('div');
+                    overlay.id = 'pow-overlay';
+                    overlay.className = 'pow-overlay';
+                    overlay.innerHTML = '<div class="spinner"></div><div>Проверка устройства...</div>';
+                    box.appendChild(overlay);
+                }
+            } else if (overlay) {
+                overlay.remove();
+            }
+        }
+
         function scheduleLoad(delayMs) {
             clearTimeout(retryTimer);
             retryTimer = setTimeout(loadChallenge, delayMs);
+        }
+
+        function renderImage(container, src) {
+            container.innerHTML = '';
+            const img = document.createElement('img');
+            img.src = src;
+            img.alt = 'captcha';
+            container.appendChild(img);
         }
 
         function cancelPow() {
@@ -232,6 +275,7 @@
             powSalt = null;
             currentPow = null;
             currentPowToken = null;
+            setPowLoading(false);
         }
 
         async function loadChallenge() {
@@ -239,6 +283,7 @@
             const powStatus = document.getElementById('pow-status');
 
             cancelPow();
+            pendingVerify = false;
             clearTimeout(retryTimer);
             currentToken = null;
             currentSignature = null;
@@ -278,12 +323,12 @@
             retryDelay = 3000;
             currentToken = data.token;
             currentSignature = data.signature;
-            box.innerHTML = data.image;
+            renderImage(box, data.image);
             challengeShownAt = performance.now();
             resetTelemetry();
             setBusy(false);
 
-            if (data.pow && data.pow.salt) {
+            if (data.pow && data.pow.salt && Number(data.pow.difficulty) > 0) {
                 powDifficulty = data.pow.difficulty;
                 solvePow(data.pow.salt, data.pow.difficulty, data.token);
             } else {
@@ -371,13 +416,21 @@
             currentPow = nonce;
             currentPowToken = token;
             if (statusEl) statusEl.textContent = '';
+            setPowLoading(false);
+            if (pendingVerify) {
+                pendingVerify = false;
+                if (document.getElementById('answer').value.trim()) {
+                    verifyCaptcha();
+                }
+            }
         }
 
         function solvePow(salt, difficulty, token) {
             cancelPow();
             powSalt = salt;
+            setPowLoading(true);
             const statusEl = document.getElementById('pow-status');
-            if (statusEl) statusEl.textContent = 'Проверка устройства...';
+            if (statusEl) statusEl.textContent = '';
 
             const ready = function(nonce) {
                 powAccept(salt, token, nonce, statusEl);
@@ -453,7 +506,8 @@
                 return;
             }
             if (!powIsReady()) {
-                showStatus('Идёт проверка устройства, подождите секунду', 'error');
+                pendingVerify = true;
+                setPowLoading(true);
                 if (!powWorker && currentPow === null) reminePow();
                 return;
             }
@@ -490,6 +544,8 @@
                 }
             } catch (error) {
                 showStatus('Ошибка соединения', 'error');
+                pendingVerify = false;
+                setPowLoading(false);
                 setBusy(false);
                 return;
             }
@@ -500,6 +556,7 @@
                 display.innerHTML = '<b>Токен:</b> ' + token +
                     '<br><b>Подпись доступа:</b> ' + data.access_signature;
                 display.style.display = 'block';
+                pendingVerify = false;
                 cancelPow();
                 document.getElementById('answer').disabled = true;
                 return;
@@ -512,9 +569,9 @@
                 document.getElementById('answer').focus();
                 setBusy(false);
             } else if (code === 'pow_required') {
-                showStatus('Проверка устройства ещё не завершена, подождите', 'error');
+                pendingVerify = true;
+                setPowLoading(true);
                 reminePow();
-                setBusy(false);
             } else if (code === 'rate_limited') {
                 const wait = Math.max(Number(data.retry_after) || 5, 5);
                 showStatus('Слишком много попыток, подождите ' + wait + ' с', 'error');
