@@ -156,7 +156,15 @@
         let currentToken = null;
         let currentSignature = null;
         let currentPow = null;
+        let currentPowToken = null;
         let challengeShownAt = 0;
+
+        let powWorker = null;
+        let powTimer = null;
+        let powSalt = null;
+        let powDifficulty = 0;
+        let retryTimer = null;
+        let retryDelay = 3000;
 
         const telemetry = {
             mouse: [],
@@ -207,36 +215,80 @@
             document.getElementById('refresh-btn').disabled = busy;
         }
 
+        function scheduleLoad(delayMs) {
+            clearTimeout(retryTimer);
+            retryTimer = setTimeout(loadChallenge, delayMs);
+        }
+
+        function cancelPow() {
+            if (powWorker) {
+                powWorker.terminate();
+                powWorker = null;
+            }
+            if (powTimer) {
+                clearTimeout(powTimer);
+                powTimer = null;
+            }
+            powSalt = null;
+            currentPow = null;
+            currentPowToken = null;
+        }
+
         async function loadChallenge() {
             const box = document.getElementById('captcha-box');
+            const powStatus = document.getElementById('pow-status');
+
+            cancelPow();
+            clearTimeout(retryTimer);
+            currentToken = null;
+            currentSignature = null;
             box.innerHTML = '<div class="loading"><div class="spinner"></div>Загрузка...</div>';
             document.getElementById('answer').value = '';
             document.getElementById('token-display').style.display = 'none';
+            if (powStatus) powStatus.textContent = '';
             setBusy(true);
 
+            let data = null;
             try {
                 const response = await fetch('/api/captcha/challenge');
-                const data = await response.json();
-
-                if (data.success) {
-                    currentToken = data.token;
-                    currentSignature = data.signature;
-                    box.innerHTML = data.image;
-                    challengeShownAt = performance.now();
-                    resetTelemetry();
-                    setBusy(false);
-                    if (data.pow && data.pow.salt) {
-                        solvePow(data.pow.salt, data.pow.difficulty);
-                    }
-                } else {
-                    box.innerHTML = '<div style="color:#c0392b;font-size:14px;">' + data.error + '</div>';
-                    showStatus('Ошибка: ' + data.error, 'error');
-                    setTimeout(loadChallenge, 3000);
-                }
+                data = await response.json();
             } catch (error) {
                 box.innerHTML = '<div style="color:#c0392b;font-size:14px;">Ошибка соединения</div>';
-                showStatus('Ошибка соединения', 'error');
-                setTimeout(loadChallenge, 3000);
+                showStatus('Ошибка соединения, повторяем попытку', 'error');
+                retryDelay = Math.min(retryDelay * 2, 30000);
+                scheduleLoad(retryDelay);
+                return;
+            }
+
+            if (!data.success) {
+                if (data.code === 'rate_limited') {
+                    const wait = Math.max(Number(data.retry_after) || 5, 5) * 1000;
+                    box.innerHTML = '<div style="color:#c0392b;font-size:14px;">Слишком много запросов</div>';
+                    showStatus('Слишком много попыток, подождите ' + Math.ceil(wait / 1000) + ' с', 'error');
+                    scheduleLoad(wait);
+                    return;
+                }
+                box.innerHTML = '<div style="color:#c0392b;font-size:14px;">' + data.error + '</div>';
+                showStatus('Ошибка: ' + data.error, 'error');
+                retryDelay = Math.min(retryDelay * 2, 30000);
+                scheduleLoad(retryDelay);
+                return;
+            }
+
+            retryDelay = 3000;
+            currentToken = data.token;
+            currentSignature = data.signature;
+            box.innerHTML = data.image;
+            challengeShownAt = performance.now();
+            resetTelemetry();
+            setBusy(false);
+
+            if (data.pow && data.pow.salt) {
+                powDifficulty = data.pow.difficulty;
+                solvePow(data.pow.salt, data.pow.difficulty, data.token);
+            } else {
+                showStatus('Сервер не выдал задачу проверки, обновляем', 'error');
+                scheduleLoad(retryDelay);
             }
         }
 
@@ -312,36 +364,56 @@
             '};'
         ].join('\n');
 
-        function solvePow(salt, difficulty) {
-            currentPow = null;
+        function powAccept(salt, token, nonce, statusEl) {
+            if (salt !== powSalt || token !== currentToken) {
+                return;
+            }
+            currentPow = nonce;
+            currentPowToken = token;
+            if (statusEl) statusEl.textContent = '';
+        }
+
+        function solvePow(salt, difficulty, token) {
+            cancelPow();
+            powSalt = salt;
             const statusEl = document.getElementById('pow-status');
             if (statusEl) statusEl.textContent = 'Проверка устройства...';
+
+            const ready = function(nonce) {
+                powAccept(salt, token, nonce, statusEl);
+            };
+
             try {
                 const worker = new Worker(URL.createObjectURL(
                     new Blob([POW_WORKER_SRC], { type: 'application/javascript' })
                 ));
+                powWorker = worker;
                 worker.onmessage = function(e) {
                     worker.terminate();
-                    currentPow = e.data.nonce;
-                    if (statusEl) statusEl.textContent = '';
+                    if (powWorker === worker) powWorker = null;
+                    ready(e.data.nonce);
                 };
                 worker.onerror = function() {
                     worker.terminate();
-                    solvePowSync(salt, difficulty, statusEl);
+                    if (powWorker === worker) powWorker = null;
+                    solvePowSync(salt, difficulty, token, statusEl);
                 };
                 worker.postMessage({ salt: salt, difficulty: difficulty });
             } catch (e) {
-                solvePowSync(salt, difficulty, statusEl);
+                solvePowSync(salt, difficulty, token, statusEl);
             }
         }
 
-        function solvePowSync(salt, difficulty, statusEl) {
+        function solvePowSync(salt, difficulty, token, statusEl) {
             const prefix = new Array(2 * Math.floor(difficulty / 8) + 1).join('0');
             const rem = difficulty % 8;
             const limit = rem > 0 ? Math.pow(2, 8 - rem) : 0;
             let nonce = 0;
             let chunkStart = Date.now();
             function chunk() {
+                if (salt !== powSalt || token !== currentToken) {
+                    return;
+                }
                 const deadline = chunkStart + 30;
                 while (Date.now() < deadline) {
                     const h = sha256Hex(salt + nonce);
@@ -350,16 +422,27 @@
                         ok = parseInt(h.substr(prefix.length, 2), 16) < limit;
                     }
                     if (ok) {
-                        currentPow = nonce;
-                        if (statusEl) statusEl.textContent = '';
+                        powAccept(salt, token, nonce, statusEl);
                         return;
                     }
                     nonce++;
                 }
                 chunkStart = Date.now();
-                setTimeout(chunk, 0);
+                powTimer = setTimeout(chunk, 0);
             }
             chunk();
+        }
+
+        function powIsReady() {
+            return currentPow !== null && currentPowToken !== null && currentPowToken === currentToken;
+        }
+
+        function reminePow() {
+            if (!currentToken || !powSalt) {
+                loadChallenge();
+                return;
+            }
+            solvePow(powSalt, powDifficulty, currentToken);
         }
 
         async function verifyCaptcha() {
@@ -369,23 +452,28 @@
                 showStatus('Введите код', 'error');
                 return;
             }
-            if (currentPow === null) {
+            if (!powIsReady()) {
                 showStatus('Идёт проверка устройства, подождите секунду', 'error');
+                if (!powWorker && currentPow === null) reminePow();
                 return;
             }
+
+            const token = currentToken;
+            const nonce = currentPow;
 
             setBusy(true);
             telemetry.meta.solve_time = performance.now() - challengeShownAt;
 
+            let data = null;
             try {
                 const response = await fetch('/api/captcha/verify', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        token: currentToken,
+                        token: token,
                         answer: answer,
                         signature: currentSignature,
-                        pow: currentPow,
+                        pow: nonce,
                         events: {
                             mouse: telemetry.mouse,
                             keys: telemetry.keys,
@@ -394,30 +482,55 @@
                     })
                 });
 
-                const data = await response.json();
-
-                if (data.success) {
-                    showStatus('Капча пройдена! Оценка поведения: ' + data.score + '/100', 'success');
-                    const display = document.getElementById('token-display');
-                    display.innerHTML = '<b>Токен:</b> ' + currentToken +
-                        '<br><b>Подпись доступа:</b> ' + data.access_signature;
-                    display.style.display = 'block';
-                    document.getElementById('answer').disabled = true;
-                } else if (data.error === 'incorrect answer') {
-                    showStatus('Неверный код, попробуйте ещё раз', 'error');
-                    document.getElementById('answer').value = '';
-                    document.getElementById('answer').focus();
-                    setBusy(false);
-                } else if (data.error === 'suspicious behavior') {
-                    showStatus('Поведение похоже на автоматическое (оценка: ' + data.score + '/100). Попробуйте ещё раз.', 'error');
-                    loadChallenge();
-                } else {
-                    showStatus('Ошибка: ' + data.error, 'error');
-                    loadChallenge();
+                const text = await response.text();
+                try {
+                    data = JSON.parse(text);
+                } catch (e) {
+                    throw new Error('bad response: ' + response.status);
                 }
             } catch (error) {
                 showStatus('Ошибка соединения', 'error');
                 setBusy(false);
+                return;
+            }
+
+            if (data.success) {
+                showStatus('Капча пройдена! Оценка поведения: ' + data.score + '/100', 'success');
+                const display = document.getElementById('token-display');
+                display.innerHTML = '<b>Токен:</b> ' + token +
+                    '<br><b>Подпись доступа:</b> ' + data.access_signature;
+                display.style.display = 'block';
+                cancelPow();
+                document.getElementById('answer').disabled = true;
+                return;
+            }
+
+            const code = data.code || '';
+            if (code === 'incorrect_answer') {
+                showStatus('Неверный код, попробуйте ещё раз', 'error');
+                document.getElementById('answer').value = '';
+                document.getElementById('answer').focus();
+                setBusy(false);
+            } else if (code === 'pow_required') {
+                showStatus('Проверка устройства ещё не завершена, подождите', 'error');
+                reminePow();
+                setBusy(false);
+            } else if (code === 'rate_limited') {
+                const wait = Math.max(Number(data.retry_after) || 5, 5);
+                showStatus('Слишком много попыток, подождите ' + wait + ' с', 'error');
+                setBusy(false);
+            } else if (code === 'token_expired') {
+                showStatus('Время сессии истекло, обновляем капчу', 'error');
+                scheduleLoad(500);
+            } else if (code === 'suspicious_behavior') {
+                showStatus('Поведение похоже на автоматическое (оценка: ' + data.score + '/100). Попробуйте ещё раз.', 'error');
+                scheduleLoad(800);
+            } else if (code === 'invalid_pow') {
+                showStatus('Проверка устройства устарела, обновляем капчу', 'error');
+                scheduleLoad(500);
+            } else {
+                showStatus('Ошибка: ' + (data.error || 'неизвестная'), 'error');
+                scheduleLoad(1500);
             }
         }
 

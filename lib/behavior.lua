@@ -6,7 +6,8 @@ behavior.__index = behavior
 local DEFAULTS = {
     pass_score = 60,
     min_solve_time = 1.2,
-    max_score_decay = 0.5
+    max_score_decay = 0.5,
+    base_score = 75
 }
 
 function behavior:new(config)
@@ -53,15 +54,25 @@ end
 
 function behavior:cleanup()
     local now = os.time()
+    local removed = 0
     for ip, data in pairs(self.ip_history) do
         if data.updated_at + 300 < now then
             self.ip_history[ip] = nil
+            removed = removed + 1
         end
     end
+    return removed
+end
+
+local function finite(v)
+    if v ~= v or v == math.huge or v == -math.huge then
+        return 0
+    end
+    return v
 end
 
 function behavior:analyze_events(events)
-    local score = 50
+    local score = self.config.base_score
 
     if type(events) ~= "table" then
         return 0, { reason = "no events" }
@@ -72,22 +83,22 @@ function behavior:analyze_events(events)
     local meta = events.meta or {}
 
     local details = {}
+    local n_mouse = (type(mouse) == "table" and #mouse) or 0
+    local n_keys = (type(keys) == "table" and #keys) or 0
 
-    if type(mouse) == "table" and #mouse >= 10 then
+    if n_mouse >= 10 then
         local points = mouse
-        local n = #mouse
+        local n = n_mouse
 
         local distances = {}
         local angles = {}
         local velocities = {}
-        local path_length = 0
-        local total_time = 0
 
         local prev = nil
         for i = 1, n do
             local p = points[i]
             if type(p) ~= "table" or type(p.x) ~= "number" or type(p.y) ~= "number" or type(p.t) ~= "number" then
-                score = score - 40
+                score = score - 30
                 details.bad_events = true
                 break
             end
@@ -103,12 +114,10 @@ function behavior:analyze_events(events)
                     angles[#angles + 1] = math.atan2(dy, dx)
                     if dt > 0 and dt < 2000 then
                         velocities[#velocities + 1] = dist / dt
-                        path_length = path_length + dist
-                        total_time = total_time + dt
                     end
 
-                    if dist > 400 then
-                        score = score - 15
+                    if dist > 400 and not details.teleport then
+                        score = score - 10
                         details.teleport = true
                     end
                 end
@@ -117,25 +126,21 @@ function behavior:analyze_events(events)
         end
 
         local nd = #distances
-        if nd >= 8 then
-            local avg_v = mean(velocities, #velocities)
-            local v_var = variance(velocities, #velocities)
+        local nv = #velocities
+        if nd >= 8 and nv >= 2 then
+            local avg_v = finite(mean(velocities, nv))
+            local v_var = finite(variance(velocities, nv))
 
             if avg_v > 4 then
                 score = score - 20
                 details.too_fast = true
-            elseif avg_v < 0.02 then
-                score = score - 10
+            elseif avg_v > 0 and avg_v < 0.02 then
+                score = score - 5
                 details.too_slow = true
             end
 
             local v_cv = avg_v > 0 and math.sqrt(v_var) / avg_v or 0
-            if v_cv < 0.25 then
-                score = score - 25
-                details.robotic_velocity = true
-            elseif v_cv > 0.4 then
-                score = score + 10
-            end
+            v_cv = finite(v_cv)
 
             local angle_changes = 0
             for i = 2, #angles do
@@ -147,30 +152,42 @@ function behavior:analyze_events(events)
             end
 
             local turn_ratio = angle_changes / nd
-            if turn_ratio < 0.05 then
-                score = score - 25
-                details.straight_line = true
-            elseif turn_ratio > 0.15 then
-                score = score + 10
+
+            -- steady velocity and a straight path are the same signal: a straight,
+            -- evenly paced move is what a hand does too, so penalise the pair once
+            local synthetic = 0
+            if v_cv < 0.25 then synthetic = synthetic + 1 end
+            if turn_ratio < 0.05 then synthetic = synthetic + 1 end
+
+            if synthetic >= 2 then
+                score = score - 14
+                details.synthetic_path = true
+            elseif synthetic == 1 then
+                score = score - 8
+                if v_cv < 0.25 then details.robotic_velocity = true else details.straight_line = true end
             end
+
+            if v_cv > 0.4 then score = score + 8 end
+            if turn_ratio > 0.15 then score = score + 8 end
 
             details.turn_ratio = string.format("%.2f", turn_ratio)
             details.v_cv = string.format("%.2f", v_cv)
         end
 
-        if #points > 800 then
-            score = score - 10
+        if n_mouse > 800 then
+            score = score - 5
             details.event_flood = true
         end
     else
-        score = score - 15
+        -- touch devices, keyboard/accessibility users and short visits have no mousemove
+        score = score - 5
         details.no_mouse = true
     end
 
-    if type(keys) == "table" and #keys >= 2 then
+    if n_keys >= 2 then
         local intervals = {}
         local prev = nil
-        for i = 1, #keys do
+        for i = 1, n_keys do
             local k = keys[i]
             if type(k) ~= "table" or type(k.t) ~= "number" then
                 score = score - 30
@@ -182,8 +199,8 @@ function behavior:analyze_events(events)
                 if dt >= 0 and dt < 10000 then
                     intervals[#intervals + 1] = dt
                 end
-                if dt > 0 and dt < 15 then
-                    score = score - 30
+                if dt > 0 and dt < 15 and not details.machine_typing then
+                    score = score - 25
                     details.machine_typing = true
                 end
             end
@@ -192,43 +209,54 @@ function behavior:analyze_events(events)
 
         local ni = #intervals
         if ni >= 2 then
-            local m = mean(intervals, ni)
-            local v = variance(intervals, ni)
+            local m = finite(mean(intervals, ni))
+            local v = finite(variance(intervals, ni))
             local cv = m > 0 and math.sqrt(v) / m or 0
+            cv = finite(cv)
 
             if cv < 0.1 then
-                score = score - 25
+                score = score - 15
                 details.mechanical_typing = true
             elseif cv > 0.3 then
-                score = score + 8
+                score = score + 5
             end
             details.key_cv = string.format("%.2f", cv)
         end
+    else
+        score = score - 15
+        details.no_keys = true
+    end
+
+    -- solved captcha without any human interaction at all
+    if n_mouse == 0 and n_keys == 0 then
+        score = score - 40
+        details.no_interaction = true
     end
 
     if type(meta.solve_time) == "number" then
         local st = meta.solve_time
         if st < self.config.min_solve_time * 1000 then
-            score = score - 40
+            score = score - 25
             details.solved_too_fast = true
         elseif st > 60000 then
-            score = score - 10
+            score = score - 5
         else
             score = score + 5
         end
         details.solve_time = string.format("%.0f", st)
     else
-        score = score - 20
+        score = score - 15
         details.no_solve_time = true
     end
 
     if meta.screen and type(meta.screen.w) == "number" and meta.screen.w < 100 then
-        score = score - 20
+        score = score - 10
         details.tiny_screen = true
     end
 
+    score = math.floor(finite(score))
     score = clamp(score, 0, 100)
-    return math.floor(score), details
+    return score, details
 end
 
 function behavior:check_ip_pattern(ip, now)
@@ -292,13 +320,13 @@ function behavior:evaluate(ip, events)
     end
 
     if flags.precise_interval then
-        score = score - 30
+        score = score - 25
     end
     if flags.high_frequency then
-        score = score - 20
+        score = score - 15
     end
 
-    score = clamp(math.floor(score), 0, 100)
+    score = clamp(math.floor(finite(score)), 0, 100)
 
     return {
         score = score,

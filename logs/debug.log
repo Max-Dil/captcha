@@ -1,0 +1,33 @@
+[2026-10-31 10:53:48.152] request detail id=3200-000001 content_type="" content_length="" accept="text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/s..." connection="keep-alive" raw_bytes=720
+[2026-10-31 10:53:48.287] request detail id=3200-000002 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 10:53:48.300] request detail id=3200-000003 content_type="" content_length="" accept="image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8" connection="keep-alive" raw_bytes=620
+[2026-10-31 10:54:07.598] request detail id=3200-000004 content_type="application/json" content_length="11191" accept="*/*" connection="keep-alive" raw_bytes=11831
+[2026-10-31 10:54:07.728] behavior evaluated id=3200-000004 ip=127.0.0.1 token=a7df6f180c75...... score=100 trusted=true ip_trusted=true details={"key_cv":"0.77","turn_ratio":"0.55","solve_time":"19235","v_cv":"2.04"}
+[2026-10-31 10:54:11.011] request detail id=3200-000005 content_type="" content_length="" accept="text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/s..." connection="keep-alive" raw_bytes=720
+[2026-10-31 10:54:11.306] request detail id=3200-000006 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 10:54:17.034] request detail id=3200-000007 content_type="application/json" content_length="2049" accept="*/*" connection="keep-alive" raw_bytes=2688
+[2026-10-31 10:54:17.035] behavior evaluated id=3200-000007 ip=127.0.0.1 token=2562016a0511...... score=100 trusted=true ip_trusted=true details={"key_cv":"0.77","turn_ratio":"0.61","solve_time":"5657","v_cv":"0.92"}
+[2026-10-31 10:54:18.858] request detail id=3200-000008 content_type="" content_length="" accept="text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/s..." connection="keep-alive" raw_bytes=720
+[2026-10-31 10:54:18.954] request detail id=3200-000009 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 10:54:23.250] request detail id=3200-00000a content_type="application/json" content_length="1631" accept="*/*" connection="keep-alive" raw_bytes=2270
+[2026-10-31 10:54:23.252] behavior evaluated id=3200-00000a ip=127.0.0.1 token=ed7b98e85029...... score=100 trusted=true ip_trusted=true details={"key_cv":"0.69","turn_ratio":"0.47","solve_time":"4233","v_cv":"1.08"}
+[2026-10-31 10:54:25.061] request detail id=3200-00000b content_type="" content_length="" accept="text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/s..." connection="keep-alive" raw_bytes=720
+[2026-10-31 10:54:25.135] request detail id=3200-00000c content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 10:54:33.178] request detail id=3200-00000d content_type="application/json" content_length="2390" accept="*/*" connection="keep-alive" raw_bytes=3029
+[2026-10-31 10:54:33.178] behavior evaluated id=3200-00000d ip=127.0.0.1 token=be66715ffaeb...... score=76 trusted=true ip_trusted=true details={"key_cv":"0.76","v_cv":"1.83","turn_ratio":"0.57","solve_time":"7978","machine_typing":true}
+[2026-10-31 10:54:34.558] request detail id=3200-00000e content_type="" content_length="" accept="text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/s..." connection="keep-alive" raw_bytes=720
+[2026-10-31 10:54:34.676] request detail id=3200-00000f content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 10:54:40.291] request detail id=3200-000010 content_type="application/json" content_length="1457" accept="*/*" connection="keep-alive" raw_bytes=2096
+[2026-10-31 10:54:47.658] request detail id=3200-000011 content_type="application/json" content_length="4161" accept="*/*" connection="keep-alive" raw_bytes=4800
+[2026-10-31 10:54:47.661] behavior evaluated id=3200-000011 ip=127.0.0.1 token=415e5622dd42...... score=100 trusted=true ip_trusted=true details={"key_cv":"0.94","turn_ratio":"0.46","solve_time":"12919","v_cv":"1.55"}
+[2026-10-31 10:54:49.276] request detail id=3200-000012 content_type="" content_length="" accept="text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/s..." connection="keep-alive" raw_bytes=720
+[2026-10-31 10:54:49.276] cleanup sessions=0 rate_limits=1 ip_history=0
+[2026-10-31 10:54:49.382] request detail id=3200-000013 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 10:54:59.202] request detail id=3200-000014 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 10:54:59.597] request detail id=3200-000015 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 10:55:00.049] request detail id=3200-000016 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556
+[2026-10-31 10:55:06.538] request detail id=3200-000017 content_type="application/json" content_length="3295" accept="*/*" connection="keep-alive" raw_bytes=3934
+[2026-10-31 10:55:06.538] behavior evaluated id=3200-000017 ip=127.0.0.1 token=ac885e2ed2eb...... score=81 trusted=true ip_trusted=true details={"too_fast":true,"key_cv":"0.59","turn_ratio":"0.66","solve_time":"6425","v_cv":"0.74"}
+[2026-10-31 10:55:08.346] request detail id=3200-000018 content_type="" content_length="" accept="text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/s..." connection="keep-alive" raw_bytes=720
+[2026-10-31 10:55:08.347] cleanup sessions=0 rate_limits=1 ip_history=0
+[2026-10-31 10:55:08.447] request detail id=3200-000019 content_type="" content_length="" accept="*/*" connection="keep-alive" raw_bytes=556

@@ -74,10 +74,12 @@ function request.parse(raw_request, client_data, req)
     if question_mark then
         local query_string = path:sub(question_mark + 1)
         req.path = path:sub(1, question_mark - 1)
+        req.query_string = query_string
 
         req.query = util.parse_query_string(query_string, req.query)
     else
         req.path = path
+        req.query_string = nil
     end
 
     local pos = first_line_end + 1

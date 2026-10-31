@@ -108,7 +108,11 @@
         this.expiresIn = 0;
         this.shownAt = 0;
         this.active = false;
-        this.pow = { salt: null, difficulty: 0, solution: null };
+        this.pow = { salt: null, difficulty: 0, solution: null, token: null };
+
+        this._powWorker = null;
+        this._powTimer = null;
+        this._powAbort = null;
 
         this.telemetry = {
             mouse: [],
@@ -206,7 +210,8 @@
             self.pow = {
                 salt: data.pow ? data.pow.salt : null,
                 difficulty: data.pow ? data.pow.difficulty : 0,
-                solution: null
+                solution: null,
+                token: data.token
             };
 
             self._emit('challenge', {
@@ -229,7 +234,7 @@
 
             self._emit('pow-start', { difficulty: self.pow.difficulty });
 
-            return self._solvePow(self.pow.salt, self.pow.difficulty).then(function(nonce) {
+            return self._solvePow(self.pow.salt, self.pow.difficulty, self.token).then(function(nonce) {
                 self.pow.solution = nonce;
                 self._emit('pow-done', { nonce: nonce });
                 return challengeResult;
@@ -241,48 +246,127 @@
         });
     };
 
-    CaptchaClient.prototype._solvePow = function(salt, difficulty) {
+    CaptchaClient.prototype._cancelPow = function() {
+        if (this._powAbort) {
+            var abort = this._powAbort;
+            this._powAbort = null;
+            abort();
+        }
+        if (this._powWorker) {
+            try { this._powWorker.terminate(); } catch (e) {}
+            this._powWorker = null;
+        }
+        if (this._powTimer) {
+            clearTimeout(this._powTimer);
+            this._powTimer = null;
+        }
+    };
+
+    CaptchaClient.prototype._solvePow = function(salt, difficulty, token) {
         var self = this;
+
+        this._cancelPow();
 
         if (!salt || !difficulty) {
             return Promise.resolve(null);
         }
 
         return new Promise(function(resolve, reject) {
-            var worker = null;
-            var timeoutId = setTimeout(function() {
-                reject(new Error('pow timeout'));
-            }, self.options.powTimeout);
+            var settled = false;
+            var cancelled = false;
+            var jobSalt = salt;
+
+            function isCancelled() {
+                return cancelled || settled;
+            }
+
+            function done(nonce) {
+                if (settled) return;
+                settled = true;
+                self._powAbort = null;
+                resolve(nonce);
+            }
+
+            function fail(err) {
+                if (settled) return;
+                settled = true;
+                self._powAbort = null;
+                reject(err);
+            }
+
+            self._powAbort = function() {
+                cancelled = true;
+                fail(new Error('pow cancelled'));
+            };
+
+            function mineChunked() {
+                var prefix = new Array(2 * Math.floor(difficulty / 8) + 1).join('0');
+                var rem = difficulty % 8;
+                var limit = rem > 0 ? Math.pow(2, 8 - rem) : 0;
+                var nonce = 0;
+                var deadline = Date.now() + self.options.powTimeout;
+
+                function step() {
+                    if (isCancelled() || self.pow.salt !== jobSalt) {
+                        return;
+                    }
+                    if (Date.now() > deadline) {
+                        fail(new Error('pow timeout'));
+                        return;
+                    }
+                    var chunkEnd = Date.now() + 30;
+                    while (Date.now() < chunkEnd) {
+                        var h = sha256Hex(salt + nonce);
+                        var ok = (h.substring(0, prefix.length) === prefix);
+                        if (ok && rem > 0) {
+                            ok = parseInt(h.substr(prefix.length, 2), 16) < limit;
+                        }
+                        if (ok) {
+                            done(nonce);
+                            return;
+                        }
+                        nonce++;
+                    }
+                    self._powTimer = setTimeout(step, 0);
+                }
+                step();
+            }
 
             try {
                 var blob = new Blob([WORKER_SRC], { type: 'application/javascript' });
-                worker = new Worker(URL.createObjectURL(blob));
+                var worker = new Worker(URL.createObjectURL(blob));
+                self._powWorker = worker;
                 worker.onmessage = function(e) {
-                    clearTimeout(timeoutId);
-                    worker.terminate();
-                    resolve(e.data.nonce);
+                    if (self._powWorker === worker) {
+                        worker.terminate();
+                        self._powWorker = null;
+                    }
+                    if (self.pow.salt !== jobSalt) return;
+                    done(e.data.nonce);
                 };
                 worker.onerror = function() {
-                    clearTimeout(timeoutId);
-                    worker.terminate();
-                    resolve(self._solvePowSync(salt, difficulty));
+                    if (self._powWorker === worker) {
+                        worker.terminate();
+                        self._powWorker = null;
+                    }
+                    if (isCancelled()) return;
+                    mineChunked();
                 };
                 worker.postMessage({ salt: salt, difficulty: difficulty });
             } catch (e) {
-                clearTimeout(timeoutId);
-                resolve(self._solvePowSync(salt, difficulty));
+                mineChunked();
             }
         });
     };
 
-    CaptchaClient.prototype._solvePowSync = function(salt, difficulty) {
+    CaptchaClient.prototype._solvePowSync = function(salt, difficulty, deadline) {
         var prefix = new Array(2 * Math.floor(difficulty / 8) + 1).join('0');
         var rem = difficulty % 8;
         var limit = rem > 0 ? Math.pow(2, 8 - rem) : 0;
         var nonce = 0;
-        var deadline = Date.now() + this.options.powTimeout;
+        var until = deadline || (Date.now() + this.options.powTimeout);
 
-        while (Date.now() < deadline) {
+        while (Date.now() < until) {
             var h = sha256Hex(salt + nonce);
             var ok = (h.substring(0, prefix.length) === prefix);
             if (ok && rem > 0) {
@@ -303,6 +387,15 @@
         return true;
     };
 
+    CaptchaClient.PERMANENT_ERRORS = {
+        'suspicious behavior': true,
+        'invalid proof of work': true,
+        'token not found': true,
+        'token expired': true,
+        'too many attempts': true,
+        'invalid signature': true
+    };
+
     CaptchaClient.prototype.verify = function(answer) {
         var self = this;
 
@@ -311,6 +404,18 @@
         }
         if (!answer) {
             return Promise.reject(new Error('empty answer'));
+        }
+        if (this.pow.solution === null || this.pow.solution === undefined) {
+            var powErr = new Error('pow_required');
+            powErr.code = 'pow_required';
+            powErr.permanent = false;
+            return Promise.reject(powErr);
+        }
+        if (this.pow.token !== this.token) {
+            var staleErr = new Error('pow_required');
+            staleErr.code = 'pow_required';
+            staleErr.permanent = false;
+            return Promise.reject(staleErr);
         }
 
         this.telemetry.meta.solve_time = this._now() - this.shownAt;
@@ -341,21 +446,26 @@
                 return result;
             }
 
-            var permanent = data.error !== 'incorrect answer';
+            var permanent = CaptchaClient.PERMANENT_ERRORS[data.error] === true;
             self._emit('failure', {
                 error: data.error,
+                code: data.code,
                 score: data.score,
                 permanent: permanent
             });
 
             if (permanent) {
+                self._cancelPow();
                 self.token = null;
                 self.signature = null;
+                self.pow = { salt: null, difficulty: 0, solution: null, token: null };
             }
 
             var err = new Error(data.error);
+            err.code = data.code || data.error;
             err.score = data.score;
             err.permanent = permanent;
+            err.retryAfter = data.retry_after;
             throw err;
         }, function(err) {
             self._emit('error', { error: 'network', detail: String(err) });
@@ -364,10 +474,11 @@
     };
 
     CaptchaClient.prototype.reset = function() {
+        this._cancelPow();
         this.token = null;
         this.signature = null;
         this.image = null;
-        this.pow = { salt: null, difficulty: 0, solution: null };
+        this.pow = { salt: null, difficulty: 0, solution: null, token: null };
         this._resetTelemetry();
         return this.start();
     };
@@ -377,11 +488,13 @@
             var h = this._boundHandlers[i];
             h[1].removeEventListener(h[0], h[2]);
         }
+        this._cancelPow();
         this._boundHandlers = [];
         this._listeners = {};
         this.active = false;
         this.token = null;
         this.signature = null;
+        this.pow = { salt: null, difficulty: 0, solution: null, token: null };
     };
 
     CaptchaClient.prototype._resetTelemetry = function() {
@@ -411,7 +524,15 @@
         });
 
         var request = fetch(url, opts).then(function(response) {
-            return response.json();
+            return response.text().then(function(text) {
+                try {
+                    return JSON.parse(text);
+                } catch (e) {
+                    var err = new Error('invalid response ' + response.status);
+                    err.status = response.status;
+                    throw err;
+                }
+            });
         });
 
         return Promise.race([request, timeout]).then(function(result) {

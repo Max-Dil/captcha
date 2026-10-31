@@ -207,3 +207,56 @@
 [2026-10-31 02:00:46] HTTP new client connected 127.0.0.1:44242
 [2026-10-31 02:00:46] HTTP new client connected 127.0.0.1:44256
 [2026-10-31 02:01:28] HTTP server 0.0.0.0:8090 closed
+[2026-10-31 02:45:51] luhtp v1.0
+[2026-10-31 02:45:51] HTTP server listen to http://0.0.0.0:8090
+[2026-10-31 02:46:05] HTTP new client connected 127.0.0.1:40574
+[2026-10-31 02:46:05] HTTP new client connected 127.0.0.1:40576
+[2026-10-31 02:47:07] Client 127.0.0.1:40576 closing
+[2026-10-31 02:47:09] HTTP new client connected 127.0.0.1:59504
+[2026-10-31 02:48:10] Client 127.0.0.1:59504 closing
+[2026-10-31 10:53:24.123] luhtp v1.0
+[2026-10-31 10:53:24.206] captcha config text_length=6 challenge_ttl=300 token_ttl=300 max_attempts=3 pow_difficulty=18 challenge_rate_limit=30 verify_rate_limit=10 rate_window=60
+[2026-10-31 10:53:24.206] behavior config pass_score=60 min_solve_time=1.20 base_score=75 max_score_decay=0.50
+[2026-10-31 10:53:24.206] trusted proxies count=0 wildcard=false
+[2026-10-31 10:53:24.206] HTTP server listen to http://0.0.0.0:8090
+[2026-10-31 10:53:48.151] HTTP new client connected 127.0.0.1:59318
+[2026-10-31 10:53:48.166] HTTP new client connected 127.0.0.1:59332
+[2026-10-31 10:53:48.202] request id=3200-000001 peer=127.0.0.1:59318 method=GET path="/" status=200 bytes=21122 body_bytes=0 duration=50.45ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="" forwarded=""
+[2026-10-31 10:53:48.299] captcha challenge created id=3200-000002 ip=127.0.0.1 token=a7df6f180c75...... expires_in=300 pow_difficulty=18 svg_bytes=5186
+[2026-10-31 10:53:48.300] request id=3200-000002 peer=127.0.0.1:59318 method=GET path="/api/captcha/challenge" status=200 bytes=6353 body_bytes=0 duration=13.31ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:07.728] captcha verified id=3200-000004 ip=127.0.0.1 token=a7df6f180c75...... score=100
+[2026-10-31 10:54:07.729] request id=3200-000004 peer=127.0.0.1:59332 method=POST path="/api/captcha/verify" status=200 bytes=143 body_bytes=11191 duration=131.14ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="http://127.0.0.1:8090" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:11.022] request id=3200-000005 peer=127.0.0.1:59332 method=GET path="/" status=200 bytes=21122 body_bytes=0 duration=10.62ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="" forwarded=""
+[2026-10-31 10:54:11.320] captcha challenge created id=3200-000006 ip=127.0.0.1 token=2562016a0511...... expires_in=300 pow_difficulty=18 svg_bytes=5200
+[2026-10-31 10:54:11.320] request id=3200-000006 peer=127.0.0.1:59332 method=GET path="/api/captcha/challenge" status=200 bytes=6367 body_bytes=0 duration=14.82ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:17.035] captcha verified id=3200-000007 ip=127.0.0.1 token=2562016a0511...... score=100
+[2026-10-31 10:54:17.035] request id=3200-000007 peer=127.0.0.1:59332 method=POST path="/api/captcha/verify" status=200 bytes=143 body_bytes=2049 duration=1.23ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="http://127.0.0.1:8090" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:18.889] request id=3200-000008 peer=127.0.0.1:59332 method=GET path="/" status=200 bytes=21122 body_bytes=0 duration=30.82ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="" forwarded=""
+[2026-10-31 10:54:18.962] captcha challenge created id=3200-000009 ip=127.0.0.1 token=ed7b98e85029...... expires_in=300 pow_difficulty=18 svg_bytes=5192
+[2026-10-31 10:54:18.962] request id=3200-000009 peer=127.0.0.1:59332 method=GET path="/api/captcha/challenge" status=200 bytes=6359 body_bytes=0 duration=8.77ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:23.252] captcha verified id=3200-00000a ip=127.0.0.1 token=ed7b98e85029...... score=100
+[2026-10-31 10:54:23.252] request id=3200-00000a peer=127.0.0.1:59332 method=POST path="/api/captcha/verify" status=200 bytes=143 body_bytes=1631 duration=1.92ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="http://127.0.0.1:8090" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:25.070] request id=3200-00000b peer=127.0.0.1:59332 method=GET path="/" status=200 bytes=21122 body_bytes=0 duration=8.80ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="" forwarded=""
+[2026-10-31 10:54:25.145] captcha challenge created id=3200-00000c ip=127.0.0.1 token=be66715ffaeb...... expires_in=300 pow_difficulty=18 svg_bytes=5179
+[2026-10-31 10:54:25.146] request id=3200-00000c peer=127.0.0.1:59332 method=GET path="/api/captcha/challenge" status=200 bytes=6346 body_bytes=0 duration=11.04ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:33.178] captcha verified id=3200-00000d ip=127.0.0.1 token=be66715ffaeb...... score=76
+[2026-10-31 10:54:33.179] request id=3200-00000d peer=127.0.0.1:59332 method=POST path="/api/captcha/verify" status=200 bytes=142 body_bytes=2390 duration=1.05ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="http://127.0.0.1:8090" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:34.579] request id=3200-00000e peer=127.0.0.1:59332 method=GET path="/" status=200 bytes=21122 body_bytes=0 duration=20.71ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="" forwarded=""
+[2026-10-31 10:54:34.683] captcha challenge created id=3200-00000f ip=127.0.0.1 token=415e5622dd42...... expires_in=300 pow_difficulty=18 svg_bytes=5190
+[2026-10-31 10:54:34.683] request id=3200-00000f peer=127.0.0.1:59332 method=GET path="/api/captcha/challenge" status=200 bytes=6357 body_bytes=0 duration=7.23ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:47.661] captcha verified id=3200-000011 ip=127.0.0.1 token=415e5622dd42...... score=100
+[2026-10-31 10:54:47.661] request id=3200-000011 peer=127.0.0.1:59332 method=POST path="/api/captcha/verify" status=200 bytes=143 body_bytes=4161 duration=2.93ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="http://127.0.0.1:8090" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:49.293] request id=3200-000012 peer=127.0.0.1:59332 method=GET path="/" status=200 bytes=21122 body_bytes=0 duration=16.47ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="" forwarded=""
+[2026-10-31 10:54:49.389] captcha challenge created id=3200-000013 ip=127.0.0.1 token=b2d1773b6ff8...... expires_in=300 pow_difficulty=18 svg_bytes=5180
+[2026-10-31 10:54:49.390] request id=3200-000013 peer=127.0.0.1:59332 method=GET path="/api/captcha/challenge" status=200 bytes=6347 body_bytes=0 duration=8.16ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:59.216] captcha challenge created id=3200-000014 ip=127.0.0.1 token=18a367e2fcfd...... expires_in=300 pow_difficulty=18 svg_bytes=5193
+[2026-10-31 10:54:59.216] request id=3200-000014 peer=127.0.0.1:59332 method=GET path="/api/captcha/challenge" status=200 bytes=6360 body_bytes=0 duration=13.76ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:54:59.605] captcha challenge created id=3200-000015 ip=127.0.0.1 token=73d823b0bdb8...... expires_in=300 pow_difficulty=18 svg_bytes=5175
+[2026-10-31 10:54:59.606] request id=3200-000015 peer=127.0.0.1:59332 method=GET path="/api/captcha/challenge" status=200 bytes=6342 body_bytes=0 duration=8.19ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:55:00.057] captcha challenge created id=3200-000016 ip=127.0.0.1 token=ac885e2ed2eb...... expires_in=300 pow_difficulty=18 svg_bytes=5189
+[2026-10-31 10:55:00.057] request id=3200-000016 peer=127.0.0.1:59332 method=GET path="/api/captcha/challenge" status=200 bytes=6356 body_bytes=0 duration=8.53ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:55:06.538] captcha verified id=3200-000017 ip=127.0.0.1 token=ac885e2ed2eb...... score=81
+[2026-10-31 10:55:06.539] request id=3200-000017 peer=127.0.0.1:59332 method=POST path="/api/captcha/verify" status=200 bytes=142 body_bytes=3295 duration=1.54ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="http://127.0.0.1:8090" referer="http://127.0.0.1:8090/" forwarded=""
+[2026-10-31 10:55:08.365] request id=3200-000018 peer=127.0.0.1:59332 method=GET path="/" status=200 bytes=21122 body_bytes=0 duration=17.42ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="" forwarded=""
+[2026-10-31 10:55:08.454] captcha challenge created id=3200-000019 ip=127.0.0.1 token=b9d6e6f04564...... expires_in=300 pow_difficulty=18 svg_bytes=5189
+[2026-10-31 10:55:08.454] request id=3200-000019 peer=127.0.0.1:59332 method=GET path="/api/captcha/challenge" status=200 bytes=6356 body_bytes=0 duration=7.23ms ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" origin="" referer="http://127.0.0.1:8090/" forwarded=""

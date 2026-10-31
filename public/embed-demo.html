@@ -40,11 +40,18 @@
     <script>
         var captcha = new CaptchaClient({ apiBase: '' });
         var solved = null;
+        var powReady = false;
 
         captcha.on('challenge', function(data) {
+            powReady = false;
             captcha.render(document.getElementById('captcha-image'));
             document.getElementById('captcha-area').style.display = 'block';
-            document.getElementById('captcha-msg').textContent = 'Капча истекает через ' + data.expiresIn + ' сек';
+            document.getElementById('captcha-msg').textContent = 'Проверка устройства...';
+        });
+
+        captcha.on('pow-done', function() {
+            powReady = true;
+            document.getElementById('captcha-msg').textContent = 'Введите символы с картинки';
         });
 
         captcha.on('success', function(result) {
@@ -58,6 +65,8 @@
             document.getElementById('result').textContent = '';
             if (f.error === 'incorrect answer') {
                 document.getElementById('captcha-msg').textContent = 'Неверно, попробуйте ещё';
+            } else if (f.error === 'rate limit exceeded') {
+                document.getElementById('captcha-msg').textContent = 'Слишком много попыток, подождите';
             } else {
                 document.getElementById('captcha-msg').textContent = 'Отклонено: ' + f.error + ' (score ' + f.score + ')';
                 captcha.reset();
@@ -86,10 +95,19 @@
             var answer = document.getElementById('captcha-input').value.trim();
             if (!answer) return;
 
+            if (!powReady) {
+                document.getElementById('captcha-msg').textContent = 'Проверка устройства, подождите секунду';
+                return;
+            }
+
             btn.disabled = true;
             captcha.verify(answer)
                 .catch(function(err) {
-                    if (err.permanent) {
+                    if (err.code === 'pow_required') {
+                        powReady = false;
+                        document.getElementById('captcha-msg').textContent = 'Проверка устройства, подождите секунду';
+                        captcha.reset();
+                    } else if (err.permanent) {
                         document.getElementById('captcha-input').value = '';
                     }
                 })

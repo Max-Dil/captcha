@@ -138,10 +138,12 @@ function captcha:new(config)
         config = {
             secret = nil,
             token_ttl = 300,
-            challenge_ttl = 120,
+            challenge_ttl = 300,
             max_attempts = 3,
             rate_window = 60,
             rate_limit = 10,
+            challenge_rate_limit = 30,
+            verify_rate_limit = 10,
             text_length = 6,
             pow_difficulty = 18
         }
@@ -167,39 +169,48 @@ end
 
 function captcha:cleanup()
     local now = os.time()
+    local removed_sessions = 0
+    local removed_limits = 0
     for token, session in pairs(self.sessions) do
         if session.expires_at < now then
             self.sessions[token] = nil
+            removed_sessions = removed_sessions + 1
         end
     end
-    for ip, data in pairs(self.rate_limits) do
-        if data.window_start + self.config.rate_window < now then
-            self.rate_limits[ip] = nil
+    for key, data in pairs(self.rate_limits) do
+        if data.window_start + (data.expires_in or self.config.rate_window) <= now then
+            self.rate_limits[key] = nil
+            removed_limits = removed_limits + 1
         end
     end
+    return removed_sessions, removed_limits
 end
 
-function captcha:check_rate_limit(ip)
+function captcha:check_rate_limit(ip, scope, limit, window)
     local now = os.time()
-    local limit_data = self.rate_limits[ip]
+    scope = scope or "default"
+    limit = limit or self.config.rate_limit
+    window = window or self.config.rate_window
+    local key = ip .. "\0" .. scope
+    local limit_data = self.rate_limits[key]
 
     if not limit_data then
-        self.rate_limits[ip] = { count = 1, window_start = now }
-        return true
+        self.rate_limits[key] = { count = 1, window_start = now, expires_in = window }
+        return true, 0
     end
 
-    if limit_data.window_start + self.config.rate_window < now then
+    if limit_data.window_start + window <= now then
         limit_data.count = 1
         limit_data.window_start = now
-        return true
+        return true, 0
     end
 
-    if limit_data.count >= self.config.rate_limit then
-        return false
+    if limit_data.count >= limit then
+        return false, (limit_data.window_start + window) - now
     end
 
     limit_data.count = limit_data.count + 1
-    return true
+    return true, 0
 end
 
 function captcha:sign(token, expires_at)
@@ -242,12 +253,15 @@ end
 
 function captcha:check_pow(session, solution)
     if not session or not session.pow_salt then
-        return false
+        return false, "missing"
     end
 
     local n = tonumber(solution)
-    if not n or n < 0 or n ~= math.floor(n) or n > 2^53 then
-        return false
+    if not n then
+        return false, "missing"
+    end
+    if n < 0 or n ~= math.floor(n) or n > 2^53 then
+        return false, "invalid"
     end
 
     local h = crypto.sha256(session.pow_salt .. tostring(n))
@@ -268,7 +282,10 @@ function captcha:check_pow(session, solution)
         end
     end
 
-    return bits >= session.pow_difficulty
+    if bits >= session.pow_difficulty then
+        return true
+    end
+    return false, "invalid"
 end
 
 function captcha:verify_challenge(token, answer, signature, pow_solution)
@@ -296,7 +313,13 @@ function captcha:verify_challenge(token, answer, signature, pow_solution)
         return false, "invalid signature"
     end
 
-    if not self:check_pow(session, pow_solution) then
+    local pow_ok, pow_reason = self:check_pow(session, pow_solution)
+    if not pow_ok then
+        -- a client that never sent a nonce learns nothing about the answer,
+        -- so keep the session alive: the browser retries after mining finishes
+        if pow_reason == "missing" then
+            return false, "pow_required"
+        end
         self.sessions[token] = nil
         return false, "invalid proof of work"
     end
