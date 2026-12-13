@@ -265,13 +265,13 @@ function client:close()
     self._ws_upgraded = false
     self.ws = nil
 
-    if self.__server then
-        self.__server.__client_pool:free(self)
-        self.__server = nil
-    end
     if self.__tcp then
         socket.close(self.__tcp)
         self.__tcp = nil
+    end
+    if self.__server then
+        self.__server.__client_pool:free(self)
+        self.__server = nil
     end
 end
 
