@@ -108,6 +108,7 @@
         this.imageType = null;
         this.expiresIn = 0;
         this.shownAt = 0;
+        this.challengeExpiresAt = 0;
         this.active = false;
         this.pow = { salt: null, difficulty: 0, solution: null, token: null };
 
@@ -115,6 +116,7 @@
         this._powTimer = null;
         this._powAbort = null;
         this._powPromise = null;
+        this._lastKeyEvent = null;
 
         this.telemetry = {
             mouse: [],
@@ -155,7 +157,7 @@
             self._collectMouse(e.clientX, e.clientY);
         };
         var keyHandler = function(e) {
-            self._collectKey();
+            self._collectKey(e);
         };
 
         document.addEventListener('mousemove', mouseHandler, { passive: true });
@@ -173,7 +175,9 @@
         }
     };
 
-    CaptchaClient.prototype._collectKey = function() {
+    CaptchaClient.prototype._collectKey = function(e) {
+        if (e && e === this._lastKeyEvent) return;
+        this._lastKeyEvent = e || null;
         if (this.telemetry.keys.length < this.options.maxKeys) {
             this.telemetry.keys.push({ t: this._now() });
         }
@@ -183,10 +187,20 @@
         return (root.performance && performance.now) ? performance.now() : Date.now();
     };
 
+    CaptchaClient.prototype._refreshStaleChallenge = function(element) {
+        if (!this.token || !this.challengeExpiresAt) return;
+        if (element && element.value) return;
+        if (Date.now() < this.challengeExpiresAt - 120000) return;
+        this.reset().catch(function() {});
+    };
+
     CaptchaClient.prototype.attachInput = function(element) {
         var self = this;
-        element.addEventListener('keydown', function() {
-            self._collectKey();
+        element.addEventListener('keydown', function(e) {
+            self._collectKey(e);
+        }, true);
+        element.addEventListener('focus', function() {
+            self._refreshStaleChallenge(element);
         }, true);
         return this;
     };
@@ -209,6 +223,7 @@
             self.image = data.image;
             self.imageType = data.image_type || 'image/png';
             self.expiresIn = data.expires_in;
+            self.challengeExpiresAt = data.expires_in > 0 ? Date.now() + data.expires_in * 1000 : 0;
             self.shownAt = self._now();
             self.pow = {
                 salt: data.pow ? data.pow.salt : null,
@@ -512,6 +527,7 @@
         this.signature = null;
         this.image = null;
         this.imageType = null;
+        this.challengeExpiresAt = 0;
         this.pow = { salt: null, difficulty: 0, solution: null, token: null };
         this._resetTelemetry();
         return this.start();
@@ -530,6 +546,7 @@
         this.signature = null;
         this.image = null;
         this.imageType = null;
+        this.challengeExpiresAt = 0;
         this.pow = { salt: null, difficulty: 0, solution: null, token: null };
     };
 
@@ -537,6 +554,7 @@
         this.telemetry.mouse = [];
         this.telemetry.keys = [];
         this.telemetry.meta = { solve_time: 0, screen: null };
+        this._lastKeyEvent = null;
     };
 
     CaptchaClient.prototype._request = function(method, path, body) {
@@ -580,7 +598,7 @@
         });
     };
 
-    CaptchaClient.version = '2.0.0';
+    CaptchaClient.version = '2.0.1';
 
     return CaptchaClient;
 });

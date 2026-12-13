@@ -587,7 +587,7 @@ function captcha:new(config)
         config = {
             secret = nil,
             token_ttl = 300,
-            challenge_ttl = 300,
+            challenge_ttl = 600,
             max_attempts = 3,
             rate_window = 60,
             rate_limit = 10,

@@ -91,6 +91,7 @@ function behavior:analyze_events(events)
         local distances = {}
         local angles = {}
         local velocities = {}
+        local teleports = 0
 
         local prev = nil
         for i = 1, n do
@@ -114,13 +115,17 @@ function behavior:analyze_events(events)
                         velocities[#velocities + 1] = dist / dt
                     end
 
-                    if dist > 400 and not details.teleport then
-                        score = score - 10
+                    if dist > 400 then
+                        teleports = teleports + 1
                         details.teleport = true
                     end
                 end
             end
             prev = p
+        end
+
+        if teleports >= 3 then
+            score = score - 10
         end
 
         local nd = #distances
@@ -171,11 +176,9 @@ function behavior:analyze_events(events)
         end
 
         if n_mouse > 800 then
-            score = score - 5
             details.event_flood = true
         end
     else
-        score = score - 5
         details.no_mouse = true
     end
 
@@ -232,8 +235,6 @@ function behavior:analyze_events(events)
         if st < self.config.min_solve_time * 1000 then
             score = score - 25
             details.solved_too_fast = true
-        elseif st > 60000 then
-            score = score - 5
         else
             score = score + 5
         end

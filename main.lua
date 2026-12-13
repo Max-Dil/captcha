@@ -190,6 +190,7 @@ server:get("/", function(req, res)
 end)
 
 server:get("/captcha-client.js", function(req, res)
+    res:set_header("Cache-Control", "no-cache")
     res:send_file("public/captcha-client.js")
 end)
 
